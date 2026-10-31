@@ -1,7 +1,7 @@
-From 50f242092b0f2f6fd5178a332d87582514c90e3c Mon Sep 17 00:00:00 2001
+From e951c5d8584cdb88dc26ccc85ea224c1906514f2 Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 31 Oct 2026 16:38:37 +0530
-Subject: [PATCH 48/48] bitproxy: Tailscale inside sing-box, next to the VPN
+Subject: [PATCH 48/49] bitproxy: Tailscale inside sing-box, next to the VPN
 
 Android allows one VPN app at a time, so the Tailscale app cannot run while
 BitProxy does. A "Tailscale" switch in the BitProxy settings instead adds a
@@ -21,8 +21,6 @@ tailscale endpoint to the generated config, outside the VPN group:
 - optional accept_routes for subnet routers.
 
 Off by default; with the switch off the generated config is unchanged.
-
-Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
 ---
  .../sfa/bitproxy/BitProxyApplier.kt           |  1 +
  .../nekohasekai/sfa/bitproxy/BitProxyPrefs.kt | 10 +++

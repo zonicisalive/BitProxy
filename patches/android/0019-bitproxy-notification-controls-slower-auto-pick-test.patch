@@ -1,7 +1,7 @@
-From a69d1a8105800e492cf1b8470de2e8539ed0975d Mon Sep 17 00:00:00 2001
+From ea80cf5dc8eac30bff2cf62f9c1e1befba0389e8 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:57:09 +0530
-Subject: [PATCH 19/48] bitproxy: notification controls; slower auto-pick tests
+Subject: [PATCH 19/49] bitproxy: notification controls; slower auto-pick tests
 
 Notifications card on the BitProxy screen: turn new-app prompts on/off,
 turn the live speed in the VPN notification on/off (upstream setting),
@@ -64,10 +64,10 @@ index 9e4daa7..35fe9f0 100644
          get() = prefs.getBoolean("auto_pick", false)
          set(value) = prefs.edit { putBoolean("auto_pick", value) }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-index eac30a3..102a915 100644
+index d230ec5..c94aa52 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-@@ -101,7 +101,7 @@ object BitProxyServiceHooks {
+@@ -89,7 +89,7 @@ object BitProxyServiceHooks {
          try {
              val nm = Application.notification
              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -1,4 +1,4 @@
-From 105d29971ebcf56e05f8dfa90d429d6d02fbbd9b Mon Sep 17 00:00:00 2001
+From 9cc41d6979c00f6ccd7d1750cf1a35c3a96c7666 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Mon, 28 Sep 2026 14:51:24 +0530
 Subject: [PATCH] system stack: listen again when Android destroys the TCP
@@ -14,7 +14,7 @@ on the same address and port instead.
  1 file changed, 53 insertions(+), 4 deletions(-)
 
 diff --git a/stack_system.go b/stack_system.go
-index 3ff1c4f..1ea5ca0 100644
+index 7d96624..08f0c0a 100644
 --- a/stack_system.go
 +++ b/stack_system.go
 @@ -7,6 +7,7 @@ import (
@@ -88,7 +88,7 @@ index 3ff1c4f..1ea5ca0 100644
 +			continue
  		}
  		connPort := M.SocksaddrFromNet(conn.RemoteAddr()).Port
- 		session := tcpNat.LookupBack(connPort)
+ 		session := tcpNat.LookupBack(connPort, 0)
 @@ -403,6 +415,43 @@ func (s *System) acceptLoop(listener net.Listener, tcpNat *TCPNat) {
  	}
  }

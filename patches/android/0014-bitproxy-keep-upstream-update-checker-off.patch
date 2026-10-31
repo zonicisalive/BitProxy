@@ -1,7 +1,7 @@
-From 27d544fe55062e56c6c54071091f9508f925ea10 Mon Sep 17 00:00:00 2001
+From 737d9efa38fc8d149bbb8f0bb86f9a2175af3452 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:39:03 +0530
-Subject: [PATCH 14/48] bitproxy: keep upstream update checker off
+Subject: [PATCH 14/49] bitproxy: keep upstream update checker off
 
 The GitHub update checker offers the official SFA APK, which has a
 different app id and signing key and cannot update BitProxy. Turn it
@@ -12,20 +12,20 @@ off and mark the prompt as answered once the app has initialized.
  2 files changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/Application.kt b/app/src/main/java/io/nekohasekai/sfa/Application.kt
-index d983093..06b3712 100644
+index 68004b5..c23e620 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/Application.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/Application.kt
-@@ -71,7 +71,7 @@ class Application : Application() {
-             HookStatusClient.register(this@Application)
-             PrivilegeSettingsClient.register(this@Application)
-             initialize(baseDir, workingDir, tempDir)
+@@ -73,7 +73,7 @@ class Application : Application() {
+             }.onFailure {
+                 Log.w("Application", "setup libbox: ${it.message}")
+             }
 -            BitProxyServiceHooks.libboxReady.complete(Unit)
 +            BitProxyServiceHooks.onAppInitialized()
              UpdateProfileWork.reconfigureUpdater()
              HookModuleUpdateNotifier.sync(this@Application)
              TaildropFiles.cleanCache()
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-index 20bda41..eac30a3 100644
+index 78233b7..d230ec5 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 @@ -46,6 +46,15 @@ object BitProxyServiceHooks {
@@ -42,8 +42,8 @@ index 20bda41..eac30a3 100644
 +    }
 +
      /**
-      * Called before the command server is created. On a cold start by the system (Always-on,
-      * boot) the service can get here before Libbox.setup() set the base path; the command
+      * Before the service reads the selected profile. When the system starts us (Always-on,
+      * boot, restart) and no usable profile is selected, fall back to the BitProxy profile.
 -- 
 2.56.0
 

@@ -1,7 +1,7 @@
-From bd7957d981ee941e89b10091d4fd89cf531b4462 Mon Sep 17 00:00:00 2001
+From d11f300a449a5ba1e9dccfc549e791fe4ce1f2ca Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:35:45 +0530
-Subject: [PATCH 12/48] bitproxy: ask about new apps, re-resolve on
+Subject: [PATCH 12/49] bitproxy: ask about new apps, re-resolve on
  install/remove
 
 While the VPN runs, BitProxy listens for package installs and removals:
@@ -170,10 +170,10 @@ index 0000000..76a27e5
 +    private fun notificationManager() = Application.notification
 +}
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-index 1267be4..20bda41 100644
+index e8e6288..78233b7 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-@@ -78,10 +78,12 @@ object BitProxyServiceHooks {
+@@ -66,10 +66,12 @@ object BitProxyServiceHooks {
      /** The VPN is up: start watching the underlying network for IPv6 changes. */
      fun onStarted() {
          Ipv6Watcher.start()

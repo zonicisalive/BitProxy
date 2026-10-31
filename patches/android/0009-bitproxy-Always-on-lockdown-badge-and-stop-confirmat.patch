@@ -1,7 +1,7 @@
-From 130dca6e473ae2a96e315bd13be91b0bd2ae03c3 Mon Sep 17 00:00:00 2001
+From e30e2bd0130533d6ef54d87f9dc73aa2099ecbaf Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:17:41 +0530
-Subject: [PATCH 09/48] bitproxy: Always-on/lockdown badge and stop
+Subject: [PATCH 09/49] bitproxy: Always-on/lockdown badge and stop
  confirmation
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -24,13 +24,13 @@ Upstream hooks: two lines in DashboardScreen, one in DashboardViewModel.
  create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/BitProxyDashboard.kt
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index e1731ca..cfb6846 100644
+index 242baeb..d208f57 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-@@ -125,7 +125,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
-                 notification.show(lastProfileName, R.string.status_starting)
-             }
+@@ -124,7 +124,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
  
+     private suspend fun startService() {
+         try {
 -            BitProxyServiceHooks.beforeStart()
 +            BitProxyServiceHooks.beforeStart(service)
              val selectedProfileId = Settings.selectedProfile
@@ -219,7 +219,7 @@ index 78d08d1..9c0e868 100644
              // Show cards when service is running OR if it's the Profiles card (always available)
              val serviceRunning = uiState.isStatusVisible
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
-index 5ce325e..345c178 100644
+index 5268278..48dc85f 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
 @@ -5,6 +5,7 @@ import io.nekohasekai.libbox.Libbox

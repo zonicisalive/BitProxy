@@ -1,7 +1,7 @@
-From 1b731a7859cdfdefe5fb6414ec8c442bc67ce382 Mon Sep 17 00:00:00 2001
+From 98f26babbfc79127676231e751e9feed8d420352 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:29:44 +0530
-Subject: [PATCH 11/48] bitproxy: automatic IPv6 mode; fix cold-start race with
+Subject: [PATCH 11/49] bitproxy: automatic IPv6 mode; fix cold-start race with
  libbox setup
 
 Automatic IPv6 mode: while the VPN runs, watch the underlying network
@@ -21,18 +21,18 @@ creating the command server. Verified 10/10 cold starts and reboots.
 Upstream hooks: 1 line in Application, 3 in BoxService.
 ---
  .../java/io/nekohasekai/sfa/Application.kt    |  2 +
- .../java/io/nekohasekai/sfa/bg/BoxService.kt  |  3 +
+ .../java/io/nekohasekai/sfa/bg/BoxService.kt  |  2 +
  .../sfa/bitproxy/BitProxyApplier.kt           |  3 +-
  .../nekohasekai/sfa/bitproxy/BitProxyPrefs.kt |  5 ++
- .../sfa/bitproxy/BitProxyServiceHooks.kt      | 25 ++++++
+ .../sfa/bitproxy/BitProxyServiceHooks.kt      | 13 +++
  .../nekohasekai/sfa/bitproxy/Ipv6Watcher.kt   | 85 +++++++++++++++++++
  .../sfa/bitproxy/Ipv6DetectTest.kt            | 21 +++++
- 7 files changed, 143 insertions(+), 1 deletion(-)
+ 7 files changed, 130 insertions(+), 1 deletion(-)
  create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/Ipv6Watcher.kt
  create mode 100644 app/src/test/java/io/nekohasekai/sfa/bitproxy/Ipv6DetectTest.kt
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/Application.kt b/app/src/main/java/io/nekohasekai/sfa/Application.kt
-index 402af8e..d983093 100644
+index a02aac1..68004b5 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/Application.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/Application.kt
 @@ -19,6 +19,7 @@ import io.nekohasekai.sfa.bg.CrashReportManager
@@ -43,19 +43,19 @@ index 402af8e..d983093 100644
  import io.nekohasekai.sfa.compose.screen.tools.TaildropFiles
  import io.nekohasekai.sfa.constant.Bugs
  import io.nekohasekai.sfa.database.Settings
-@@ -70,6 +71,7 @@ class Application : Application() {
-             HookStatusClient.register(this@Application)
-             PrivilegeSettingsClient.register(this@Application)
-             initialize(baseDir, workingDir, tempDir)
+@@ -72,6 +73,7 @@ class Application : Application() {
+             }.onFailure {
+                 Log.w("Application", "setup libbox: ${it.message}")
+             }
 +            BitProxyServiceHooks.libboxReady.complete(Unit)
              UpdateProfileWork.reconfigureUpdater()
              HookModuleUpdateNotifier.sync(this@Application)
              TaildropFiles.cleanCache()
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index cfb6846..1a833ce 100644
+index d208f57..0c48047 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-@@ -187,6 +187,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -186,6 +186,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
              }
  
              status.postValue(Status.Started)
@@ -63,7 +63,7 @@ index cfb6846..1a833ce 100644
              withContext(Dispatchers.Main) {
                  notification.show(lastProfileName, R.string.status_started)
              }
-@@ -303,6 +304,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -302,6 +303,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  fileDescriptor = null
              }
              DefaultNetworkMonitor.stop()
@@ -71,14 +71,6 @@ index cfb6846..1a833ce 100644
              closeService()
              commandServer.apply {
                  close()
-@@ -379,6 +381,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
-         GlobalScope.launch(Dispatchers.IO) {
-             Settings.startedByUser = true
-             try {
-+                BitProxyServiceHooks.awaitLibboxSetup()
-                 startCommandServer()
-             } catch (e: Exception) {
-                 stopAndAlert(Alert.StartCommandServer, e.message)
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyApplier.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyApplier.kt
 index 1f7c889..da2954e 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyApplier.kt
@@ -117,32 +109,20 @@ index 15f1178..e3b7c35 100644
          get() = prefs.getBoolean("auto_pick", false)
          set(value) = prefs.edit { putBoolean("auto_pick", value) }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-index 65dbd5d..1267be4 100644
+index 65dbd5d..e8e6288 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-@@ -43,6 +43,21 @@ object BitProxyServiceHooks {
+@@ -43,6 +43,9 @@ object BitProxyServiceHooks {
          if (alwaysOn(serviceRunning = true)?.lockdown == true) pendingStop.value = stop else stop()
      }
  
 +    /** Completed by Application once Libbox.setup() ran (it runs async in upstream). */
 +    val libboxReady = kotlinx.coroutines.CompletableDeferred<Unit>()
 +
-+    /**
-+     * Called before the command server is created. On a cold start by the system (Always-on,
-+     * boot) the service can get here before Libbox.setup() set the base path; the command
-+     * server then captures an empty path and sing-box fails ("open cache.db: read-only file
-+     * system") or retries past the 10 s foreground-service deadline and gets killed.
-+     */
-+    suspend fun awaitLibboxSetup() {
-+        if (kotlinx.coroutines.withTimeoutOrNull(8_000) { libboxReady.await() } == null) {
-+            Log.w(TAG, "libbox setup not finished after 8 s; starting anyway")
-+        }
-+    }
-+
      /**
       * Before the service reads the selected profile. When the system starts us (Always-on,
       * boot, restart) and no usable profile is selected, fall back to the BitProxy profile.
-@@ -60,8 +75,18 @@ object BitProxyServiceHooks {
+@@ -60,8 +63,18 @@ object BitProxyServiceHooks {
          }
      }
  

@@ -1,7 +1,7 @@
-From f4bd2cc53383fc788e50b4e2386a5e31ebbfec4b Mon Sep 17 00:00:00 2001
+From b97fbd1a8d5ae673d8a77330407a7e3d373d1cf9 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:11:00 +0530
-Subject: [PATCH 08/48] bitproxy: service start fallback and failure
+Subject: [PATCH 08/49] bitproxy: service start fallback and failure
  notification
 
 - When the system starts the VPN (Always-on, boot) and no usable profile
@@ -19,7 +19,7 @@ Upstream hooks: two one-line calls in BoxService.
  create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index e63e4bf..e1731ca 100644
+index 11174c0..242baeb 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 @@ -28,6 +28,7 @@ import io.nekohasekai.libbox.PlatformInterface
@@ -30,15 +30,15 @@ index e63e4bf..e1731ca 100644
  import io.nekohasekai.sfa.compose.MainActivity
  import io.nekohasekai.sfa.constant.Action
  import io.nekohasekai.sfa.constant.Alert
-@@ -124,6 +125,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
-                 notification.show(lastProfileName, R.string.status_starting)
-             }
+@@ -123,6 +124,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
  
+     private suspend fun startService() {
+         try {
 +            BitProxyServiceHooks.beforeStart()
              val selectedProfileId = Settings.selectedProfile
              if (selectedProfileId == -1L) {
                  stopAndAlert(Alert.EmptyConfiguration)
-@@ -326,6 +328,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -325,6 +327,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      }
  
      private suspend fun stopAndAlert(type: Alert, message: String? = null) {

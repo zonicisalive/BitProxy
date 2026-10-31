@@ -1,7 +1,7 @@
-From fc4ba7bfd89337d123e5958146dd2fb06d2d49a9 Mon Sep 17 00:00:00 2001
+From bb67d2862702c46cc889b7279beb45ebb114ca96 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 26 Sep 2026 17:15:08 +0530
-Subject: [PATCH 40/48] bitproxy: in-tunnel health check and restart after
+Subject: [PATCH 40/49] bitproxy: in-tunnel health check and restart after
  process death
 
 Every 3 minutes while a network is up, a STUN request goes through the
@@ -22,18 +22,18 @@ process died only brings the VPN back if it was running.
  create mode 100644 app/src/test/java/io/nekohasekai/sfa/bitproxy/TunnelHealthTest.kt
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index 6f1ae14..11ccd00 100644
+index cd097f2..619a1f1 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-@@ -362,7 +362,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -361,7 +361,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
      @OptIn(DelicateCoroutinesApi::class)
      @Suppress("SameReturnValue")
      internal fun onStartCommand(): Int {
 -        if (status.value != Status.Stopped) return Service.START_NOT_STICKY
 +        if (status.value != Status.Stopped) return BitProxyServiceHooks.START_MODE
          status.value = Status.Starting
+         notification.show(lastProfileName, R.string.status_starting)
  
-         if (!receiverRegistered) {
 @@ -391,7 +391,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
              }
              startService()
@@ -88,10 +88,10 @@ index dbc834a..6756c34 100644
          get() = prefs.getBoolean("updater_enabled_once", false)
          set(value) = prefs.edit { putBoolean("updater_enabled_once", value) }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-index 5afe63f..20fd21c 100644
+index 62003fb..1e65d95 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-@@ -100,8 +100,10 @@ object BitProxyServiceHooks {
+@@ -88,8 +88,10 @@ object BitProxyServiceHooks {
      fun onStarted() {
          EventLog.log("VPN started")
          running = true
@@ -102,7 +102,7 @@ index 5afe63f..20fd21c 100644
      }
  
      /**
-@@ -120,8 +122,24 @@ object BitProxyServiceHooks {
+@@ -108,8 +110,24 @@ object BitProxyServiceHooks {
              android.os.Process.killProcess(android.os.Process.myPid())
          }
          running = false

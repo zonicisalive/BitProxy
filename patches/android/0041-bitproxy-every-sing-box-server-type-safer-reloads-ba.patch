@@ -1,7 +1,7 @@
-From f81b568e4100e88bcaa9a8fd37ce5806b8027b3d Mon Sep 17 00:00:00 2001
+From 69dc2bf9662577620a9415a18520faee43b9f297 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 26 Sep 2026 17:46:46 +0530
-Subject: [PATCH 41/48] bitproxy: every sing-box server type, safer reloads,
+Subject: [PATCH 41/49] bitproxy: every sing-box server type, safer reloads,
  battery-friendly checks
 
 Servers:
@@ -145,10 +145,10 @@ index 6756c34..c69ae06 100644
          get() = prefs.getBoolean("updater_enabled_once", false)
          set(value) = prefs.edit { putBoolean("updater_enabled_once", value) }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-index 20fd21c..15c3ac2 100644
+index 1e65d95..198f780 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-@@ -101,6 +101,7 @@ object BitProxyServiceHooks {
+@@ -89,6 +89,7 @@ object BitProxyServiceHooks {
          EventLog.log("VPN started")
          running = true
          BitProxyPrefs.wantRunning = true
@@ -156,7 +156,7 @@ index 20fd21c..15c3ac2 100644
          Ipv6Watcher.start()
          AppWatcher.start()
          TunnelHealth.start()
-@@ -123,6 +124,7 @@ object BitProxyServiceHooks {
+@@ -111,6 +112,7 @@ object BitProxyServiceHooks {
          }
          running = false
          BitProxyPrefs.wantRunning = false
@@ -164,7 +164,7 @@ index 20fd21c..15c3ac2 100644
          Ipv6Watcher.stop()
          AppWatcher.stop()
          TunnelHealth.stop()
-@@ -158,36 +160,43 @@ object BitProxyServiceHooks {
+@@ -146,36 +148,43 @@ object BitProxyServiceHooks {
      fun restartVpn(reason: String) = scope.launch {
          if (!running) return@launch
          EventLog.log("restarting VPN: $reason")
@@ -228,7 +228,7 @@ index 20fd21c..15c3ac2 100644
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
              alarms.setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi)
          } else {
-@@ -195,6 +204,28 @@ object BitProxyServiceHooks {
+@@ -183,6 +192,28 @@ object BitProxyServiceHooks {
          }
      }.onFailure { EventLog.log("could not schedule restart: ${it.message}") }
  

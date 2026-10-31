@@ -1,7 +1,7 @@
-From 77615ae0d9d0318b2b8eff4b7e60f026488bad7c Mon Sep 17 00:00:00 2001
+From 81547f3dbd5e77aa3c19209f6a46c6f9af00e1b2 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 10:14:46 +0530
-Subject: [PATCH 34/48] bitproxy: recover from sing-box hangs after long
+Subject: [PATCH 34/49] bitproxy: recover from sing-box hangs after long
  outages
 
 Seen on a OnePlus 15: OxygenOS switched Wi-Fi off at night with mobile
@@ -36,10 +36,10 @@ itself Stopped.
  create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/EventLog.kt
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-index 1a833ce..6f1ae14 100644
+index 0c48047..cd097f2 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt
-@@ -316,6 +316,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -315,6 +315,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
              Settings.dataStore.flush()
              withContext(Dispatchers.Main) {
                  status.value = Status.Stopped
@@ -47,7 +47,7 @@ index 1a833ce..6f1ae14 100644
                  service.stopSelf()
              }
          }
-@@ -353,6 +354,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
+@@ -352,6 +353,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                  callback.onServiceAlert(type.ordinal, message)
              }
              status.value = Status.Stopped
@@ -68,7 +68,7 @@ index 341a446..ba4d744 100644
              outcome
          }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
-index b67f770..7ae84db 100644
+index dfddf66..4e08cf4 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
 @@ -14,6 +14,7 @@ import io.nekohasekai.sfa.compose.MainActivity
@@ -79,7 +79,7 @@ index b67f770..7ae84db 100644
  
  /** Small entry points called from upstream BoxService (one line each). */
  object BitProxyServiceHooks {
-@@ -88,19 +89,115 @@ object BitProxyServiceHooks {
+@@ -76,19 +77,115 @@ object BitProxyServiceHooks {
      @Volatile var running = false
          private set
  
@@ -195,7 +195,7 @@ index b67f770..7ae84db 100644
      /** The service stopped with an error: tell the user even if the UI is closed. */
      fun onStartFailed(type: Alert, message: String?) {
          onStopped()
-@@ -131,7 +228,7 @@ object BitProxyServiceHooks {
+@@ -119,7 +216,7 @@ object BitProxyServiceHooks {
                      .setAutoCancel(true)
                      .build(),
              )

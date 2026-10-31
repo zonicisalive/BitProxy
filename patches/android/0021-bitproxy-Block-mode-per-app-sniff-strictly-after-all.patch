@@ -1,7 +1,7 @@
-From 4b37365955d09e9b0591199b1cf8fcda024f4b1d Mon Sep 17 00:00:00 2001
+From f97f85a5092c1b89edd37547ce388d2ab69a462b Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:14:02 +0530
-Subject: [PATCH 21/48] bitproxy: Block mode per app; sniff strictly after all
+Subject: [PATCH 21/49] bitproxy: Block mode per app; sniff strictly after all
  app rules
 
 Block: a third mode next to VPN and Direct. Blocked apps get a reject
