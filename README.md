@@ -53,6 +53,13 @@ update source: it only has the original sing-box app.
 - **Trusted Wi-Fi:** networks where every app goes Direct (blocked apps stay blocked). Needs
   location permission set to "Allow all the time".
 - **Always through VPN:** a domain list that uses the VPN even for apps not in the list.
+- **Tailscale while the VPN runs:** Android allows one VPN app at a time, so the Tailscale app
+  can't run next to BitProxy. Turn on **Tailscale** in the BitProxy settings instead: the node
+  runs inside sing-box, and after Apply you log in under Tools > Endpoints (login link or QR
+  code), where the peers, the exit node and Logout are too. Tailnet machines and their MagicDNS
+  names are reachable from every app, whatever its VPN / Direct switch says; all other traffic
+  keeps using the selected server. Blocked apps stay blocked. "Accept advertised routes" adds
+  the networks subnet routers advertise.
 - **Quick Settings tiles:** three tiles, each flipping one app between VPN and Direct.
 - **New apps:** a notification asks "VPN, Direct or Block?" when an app is installed.
 - **Safety:**

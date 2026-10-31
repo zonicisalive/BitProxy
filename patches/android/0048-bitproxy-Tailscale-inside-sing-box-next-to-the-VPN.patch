@@ -1,0 +1,333 @@
+From 50f242092b0f2f6fd5178a332d87582514c90e3c Mon Sep 17 00:00:00 2001
+From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
+Date: Sat, 31 Oct 2026 16:38:37 +0530
+Subject: [PATCH 48/48] bitproxy: Tailscale inside sing-box, next to the VPN
+
+Android allows one VPN app at a time, so the Tailscale app cannot run while
+BitProxy does. A "Tailscale" switch in the BitProxy settings instead adds a
+tailscale endpoint to the generated config, outside the VPN group:
+
+- route rule "preferred_by": ["tailscale"] above the Wi-Fi and app rules, so
+  peers' addresses and MagicDNS names always go to the tailnet whatever an
+  app's switch says (blocked apps keep their reject rule above it). The
+  endpoint answers the match itself: no hardcoded 100.64.0.0/10, and
+  advertised routes are included.
+- a tailscale DNS server with the matching dns rule, before the per-app DNS
+  rules, so MagicDNS names resolve for every app.
+- no auth_key: sing-box logs a login URL and upstream's Tools > Endpoints
+  shows it with a QR code, the peers, the exit node and Logout. State lives
+  in the default directory under the app's files, so the login survives
+  reloads.
+- optional accept_routes for subnet routers.
+
+Off by default; with the switch off the generated config is unchanged.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+---
+ .../sfa/bitproxy/BitProxyApplier.kt           |  1 +
+ .../nekohasekai/sfa/bitproxy/BitProxyPrefs.kt | 10 +++
+ .../sfa/bitproxy/config/ConfigGenerator.kt    | 49 +++++++++++
+ .../sfa/bitproxy/ui/BitProxyScreen.kt         |  1 +
+ .../sfa/bitproxy/ui/TailscaleCard.kt          | 86 +++++++++++++++++++
+ .../bitproxy/config/ConfigGeneratorTest.kt    | 38 ++++++++
+ 6 files changed, 185 insertions(+)
+ create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/TailscaleCard.kt
+
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyApplier.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyApplier.kt
+index 37492e3..5f7e995 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyApplier.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyApplier.kt
+@@ -74,6 +74,7 @@ object BitProxyApplier {
+         val input = GeneratorInput(
+             servers.mapNotNull { it.conf }, BitProxyPrefs.selectedServer, routes, ipv6, BitProxyPrefs.autoPick, BitProxyPrefs.autoPickMinutes,
+             BitProxyPrefs.vpnDomains, BitProxyPrefs.trustedWifi, servers.filter { !it.needsLogin }.mapNotNull { it.proxy },
++            BitProxyPrefs.tailscale, BitProxyPrefs.tailscaleAcceptRoutes,
+         )
+         var result = when (val r = ConfigGenerator.generate(input)) {
+             is GenerateResult.Error -> return Outcome.Failed(r.message)
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt
+index c69ae06..b8ce9ca 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt
+@@ -47,6 +47,16 @@ object BitProxyPrefs {
+         get() = prefs.getString("vpn_domains", "")!!.lines().map { it.trim() }.filter { it.isNotEmpty() }
+         set(value) = prefs.edit { putString("vpn_domains", value.joinToString("\n")) }
+ 
++    /** Run a Tailscale node inside sing-box, next to the VPN. */
++    var tailscale: Boolean
++        get() = prefs.getBoolean("tailscale", false)
++        set(value) = prefs.edit { putBoolean("tailscale", value) }
++
++    /** Use the subnet routes tailnet peers advertise, not only the peers themselves. */
++    var tailscaleAcceptRoutes: Boolean
++        get() = prefs.getBoolean("tailscale_accept_routes", false)
++        set(value) = prefs.edit { putBoolean("tailscale_accept_routes", value) }
++
+     var dashboardServersCollapsed: Boolean
+         get() = prefs.getBoolean("dashboard_servers_collapsed", true)
+         set(value) = prefs.edit { putBoolean("dashboard_servers_collapsed", value) }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/config/ConfigGenerator.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/config/ConfigGenerator.kt
+index cd554d4..600c188 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/config/ConfigGenerator.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/config/ConfigGenerator.kt
+@@ -46,6 +46,13 @@ data class GeneratorInput(
+     val trustedWifi: List<String> = emptyList(),
+     /** Other server types (VLESS, Shadowsocks, OpenVPN, ...), shown after the WireGuard servers. */
+     val proxies: List<ProxyServer> = emptyList(),
++    /**
++     * Run a Tailscale node inside sing-box, next to the VPN: tailnet peers and MagicDNS names
++     * stay reachable while every other destination keeps going through the selected server.
++     */
++    val tailscale: Boolean = false,
++    /** Also use the subnet routes tailnet peers advertise (a home LAN behind a subnet router). */
++    val tailscaleAcceptRoutes: Boolean = false,
+ )
+ 
+ /** Any other sing-box outbound or endpoint (options without "tag"), imported from a link, JSON or .ovpn file. */
+@@ -101,6 +108,7 @@ object ConfigGenerator {
+     private const val PROXY_TUN_V4 = "172.19.0.1/30"
+     private const val PROXY_TUN_V6 = "fdfe:dcba:9876::1/126"
+     private const val PROXY_DNS = "1.1.1.1"
++    private const val TAILSCALE_DNS = "tailscale-dns"
+ 
+     fun endpointTags(servers: List<WireGuardConf>): List<String> = tags(servers.map { it.name })
+ 
+@@ -123,6 +131,10 @@ object ConfigGenerator {
+         val tags = tags(input.servers.map { it.name } + input.proxies.map { it.name })
+         val proxyIndices = input.proxies.indices.map { wgCount + it }
+         val selectedIndex = tags.indexOf(input.selectedTag).takeIf { it >= 0 } ?: 0
++        // Not a server: its own endpoint, outside the VPN group. A server named "Tailscale" would
++        // take the plain tag, so the first free "tailscale", "tailscale-2", ... is used.
++        val tsTag = if (!input.tailscale) null else generateSequence(1) { it + 1 }
++            .map { if (it == 1) "tailscale" else "tailscale-$it" }.first { it !in tags }
+         val warnings = mutableListOf<String>()
+         val tunAddresses = mutableListOf<String>()
+         val group: List<Int>
+@@ -189,6 +201,13 @@ object ConfigGenerator {
+                         put("server", if (allWireGuard) dnsServer else PROXY_DNS)
+                         put("detour", VPN)
+                     }
++                    if (tsTag != null) {
++                        addJsonObject {
++                            put("type", "tailscale")
++                            put("tag", TAILSCALE_DNS)
++                            put("endpoint", tsTag)
++                        }
++                    }
+                 }
+                 // Only VPN apps resolve through the tunnel, so Direct apps keep DNS when the server is down.
+                 putJsonArray("rules") {
+@@ -198,6 +217,14 @@ object ConfigGenerator {
+                             put("action", "reject")
+                         }
+                     }
++                    // Before every app and Wi-Fi rule: MagicDNS names resolve for all apps, always
++                    // in the tailnet (nothing else answers them).
++                    if (tsTag != null) {
++                        addJsonObject {
++                            put("preferred_by", buildJsonArray { add(TAILSCALE_DNS) })
++                            put("server", TAILSCALE_DNS)
++                        }
++                    }
+                     if (wifi.isNotEmpty()) {
+                         addJsonObject {
+                             put("wifi_ssid", buildJsonArray { wifi.forEach { add(it) } })
+@@ -238,6 +265,7 @@ object ConfigGenerator {
+                     if (i < wgCount) add(endpoint(input.servers[i], tags[i]))
+                     else input.proxies[i - wgCount].takeIf { it.isEndpoint }?.let { add(tagged(it, tags[i])) }
+                 }
++                if (tsTag != null) add(tailscaleEndpoint(tsTag, input.tailscaleAcceptRoutes))
+             }
+             putJsonArray("outbounds") {
+                 addJsonObject {
+@@ -274,6 +302,16 @@ object ConfigGenerator {
+                             put("action", "reject")
+                         }
+                     }
++                    // Tailnet traffic goes to the tailnet, whatever the app's switch says: peers'
++                    // addresses and MagicDNS names are only reachable there. Blocked apps stay
++                    // blocked (their rule is above). preferred_by asks the endpoint itself, so no
++                    // hardcoded 100.64.0.0/10 and advertised routes are included.
++                    if (tsTag != null) {
++                        addJsonObject {
++                            put("preferred_by", buildJsonArray { add(tsTag) })
++                            put("outbound", tsTag)
++                        }
++                    }
+                     // Trusted Wi-Fi: everything Direct (checked live by sing-box, no reload on join/leave).
+                     if (wifi.isNotEmpty()) {
+                         addJsonObject {
+@@ -336,6 +374,17 @@ object ConfigGenerator {
+         put("mtu", conf.mtu ?: TUN_MTU)
+     }
+ 
++    /**
++     * The Tailscale node. No auth_key: sing-box logs a login URL, and Tools > Endpoints shows it
++     * with a QR code, the peers, the exit node and Logout. State lives in the default
++     * "tailscale" directory next to the config, so the login survives reloads.
++     */
++    private fun tailscaleEndpoint(tag: String, acceptRoutes: Boolean) = buildJsonObject {
++        put("type", "tailscale")
++        put("tag", tag)
++        if (acceptRoutes) put("accept_routes", true)
++    }
++
+     private fun tagged(p: ProxyServer, tag: String) = JsonObject(mapOf("type" to p.options.getValue("type"), "tag" to JsonPrimitive(tag)) + (p.options - "type" - "tag"))
+ 
+     private fun intArray(values: List<Int>) = JsonArray(values.map(::JsonPrimitive))
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/BitProxyScreen.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/BitProxyScreen.kt
+index b818c22..dc9fc6c 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/BitProxyScreen.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/BitProxyScreen.kt
+@@ -329,6 +329,7 @@ fun BitProxyScreen(navController: NavController, serviceStatus: Status) {
+             }
+         }
+         TilesCard()
++        TailscaleCard()
+         TrustedWifiCard()
+         NotificationsCard()
+     }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/TailscaleCard.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/TailscaleCard.kt
+new file mode 100644
+index 0000000..6902137
+--- /dev/null
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/TailscaleCard.kt
+@@ -0,0 +1,86 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy.ui
++
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.Card
++import androidx.compose.material3.CardDefaults
++import androidx.compose.material3.ListItem
++import androidx.compose.material3.ListItemDefaults
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Switch
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.unit.dp
++import io.nekohasekai.sfa.bitproxy.BitProxyPrefs
++
++/**
++ * Tailscale runs inside sing-box, so it works while the VPN is running (Android allows only one
++ * VPN app at a time, so the Tailscale app cannot). Tailnet peers and MagicDNS names go to the
++ * tailnet; everything else keeps using the selected server.
++ */
++@Composable
++fun TailscaleCard() {
++    var enabled by remember { mutableStateOf(BitProxyPrefs.tailscale) }
++    var acceptRoutes by remember { mutableStateOf(BitProxyPrefs.tailscaleAcceptRoutes) }
++
++    Card(
++        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
++        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
++    ) {
++        Text("Tailscale", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp))
++        ListItem(
++            headlineContent = { Text("Join my tailnet") },
++            supportingContent = {
++                Text(
++                    "Reaches tailnet machines and their MagicDNS names while the VPN runs; other traffic " +
++                        "still uses the selected server. After Apply, log in under Tools > Endpoints (login " +
++                        "link or QR code); peers, exit node and Logout are there too.",
++                )
++            },
++            trailingContent = {
++                Switch(checked = enabled, onCheckedChange = {
++                    enabled = it
++                    BitProxyPrefs.tailscale = it
++                })
++            },
++            modifier = Modifier.clickable {
++                enabled = !enabled
++                BitProxyPrefs.tailscale = enabled
++            },
++            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
++        )
++        if (enabled) {
++            ListItem(
++                headlineContent = { Text("Accept advertised routes") },
++                supportingContent = {
++                    Text("For subnet routers: also send their advertised networks (a home LAN) into the tailnet.")
++                },
++                trailingContent = {
++                    Switch(checked = acceptRoutes, onCheckedChange = {
++                        acceptRoutes = it
++                        BitProxyPrefs.tailscaleAcceptRoutes = it
++                    })
++                },
++                modifier = Modifier.clickable {
++                    acceptRoutes = !acceptRoutes
++                    BitProxyPrefs.tailscaleAcceptRoutes = acceptRoutes
++                },
++                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
++            )
++        }
++        Text(
++            "Takes effect after Apply.",
++            style = MaterialTheme.typography.bodySmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            modifier = Modifier.padding(16.dp, 0.dp, 16.dp, 16.dp),
++        )
++    }
++}
+diff --git a/app/src/test/java/io/nekohasekai/sfa/bitproxy/config/ConfigGeneratorTest.kt b/app/src/test/java/io/nekohasekai/sfa/bitproxy/config/ConfigGeneratorTest.kt
+index ad4534b..ba6bec3 100644
+--- a/app/src/test/java/io/nekohasekai/sfa/bitproxy/config/ConfigGeneratorTest.kt
++++ b/app/src/test/java/io/nekohasekai/sfa/bitproxy/config/ConfigGeneratorTest.kt
+@@ -251,6 +251,44 @@ class ConfigGeneratorTest {
+         assertFalse(r.config["endpoints"].toString().contains("wireguard"))
+     }
+ 
++    @Test fun tailscaleRunsNextToTheVpn() {
++        val r = ok(GeneratorInput(servers("two-servers"), null, twoServerApps, tailscale = true, tailscaleAcceptRoutes = true))
++        // Its own endpoint, never in the VPN group (that group decides where other traffic goes).
++        val endpoints = r.config["endpoints"]!!.jsonArray.map { it.jsonObject }
++        val ts = endpoints.single { it["type"]!!.jsonPrimitive.content == "tailscale" }
++        assertEquals("tailscale", ts["tag"]!!.jsonPrimitive.content)
++        assertTrue(ts["accept_routes"]!!.jsonPrimitive.content.toBoolean())
++        val vpn = r.config["outbounds"]!!.jsonArray[0].jsonObject["outbounds"]!!.jsonArray.map { it.jsonPrimitive.content }
++        assertFalse("tailscale" in vpn)
++
++        // Tailnet traffic wins over every app and Wi-Fi rule, but not over blocked apps.
++        val rules = r.config["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
++        val tsRule = rules.indexOfFirst { "preferred_by" in it }
++        assertEquals("tailscale", rules[tsRule]["outbound"]!!.jsonPrimitive.content)
++        assertTrue(tsRule < rules.indexOfFirst { it["outbound"] != null && "user_id" in it })
++
++        // MagicDNS names resolve in the tailnet, before the per-app DNS rules.
++        val dnsServers = r.config["dns"]!!.jsonObject["servers"]!!.jsonArray.map { it.jsonObject }
++        val dnsTs = dnsServers.single { it["type"]!!.jsonPrimitive.content == "tailscale" }
++        assertEquals("tailscale", dnsTs["endpoint"]!!.jsonPrimitive.content)
++        val dnsRules = r.config["dns"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
++        assertEquals("tailscale-dns", dnsRules[0]["server"]!!.jsonPrimitive.content)
++        assertTrue(dnsRules.drop(1).any { "user_id" in it })
++    }
++
++    @Test fun tailscaleOffChangesNothingAndAServerNamedTailscaleKeepsItsTag() {
++        val plain = ok(GeneratorInput(servers("two-servers"), null, twoServerApps))
++        assertFalse("tailscale" in plain.json)
++
++        // A server named "Tailscale" already owns the tag, so the node takes the next free one.
++        val own = ProxyServer("Tailscale", Json.parseToJsonElement("""{"type":"tailscale","auth_key":"tskey-x"}""").jsonObject)
++        val r = ok(GeneratorInput(servers("two-servers"), null, twoServerApps, proxies = listOf(own), tailscale = true))
++        val tags = r.config["endpoints"]!!.jsonArray.map { it.jsonObject["tag"]!!.jsonPrimitive.content }
++        assertTrue("tailscale" in tags && "tailscale-2" in tags)
++        val rules = r.config["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
++        assertEquals("tailscale-2", rules.first { "preferred_by" in it }["outbound"]!!.jsonPrimitive.content)
++    }
++
+     @Test fun wireGuardOnlyKeepsUdpDnsAndHealthCheck() {
+         val r = ok(GeneratorInput(servers("two-servers"), null, twoServerApps))
+         assertTrue(r.allWireGuard)
+-- 
+2.56.0
+
