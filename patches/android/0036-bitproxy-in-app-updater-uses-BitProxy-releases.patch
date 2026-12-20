@@ -1,7 +1,7 @@
 From 235ae24df77c8b1dc8b986a1d39c2decea0b2f8c Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 11:30:50 +0530
-Subject: [PATCH 36/50] bitproxy: in-app updater uses BitProxy releases
+Subject: [PATCH 36/51] bitproxy: in-app updater uses BitProxy releases
 
 GitHubUpdateChecker reads github.com/zonicisalive/BitProxy releases
 instead of SagerNet/sing-box, picks the APK for this phone's ABI (the

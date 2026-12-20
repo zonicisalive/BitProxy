@@ -1,7 +1,7 @@
 From f6e935d047c097c14f42555d64b14762841a655c Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 10:35:42 +0530
-Subject: [PATCH 35/50] bitproxy: About links point to the BitProxy repository
+Subject: [PATCH 35/51] bitproxy: About links point to the BitProxy repository
 
 Source Code and Documentation open github.com/zonicisalive/BitProxy
 (the README covers setup, features and troubleshooting) instead of the

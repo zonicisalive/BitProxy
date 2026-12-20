@@ -1,7 +1,7 @@
 From 16b52b2e4f6d8202464ea339a4c55b40e6498e2a Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 31 Oct 2026 16:51:09 +0530
-Subject: [PATCH 49/50] bitproxy: adapt to sing-box 1.14.4
+Subject: [PATCH 49/51] bitproxy: adapt to sing-box 1.14.4
 
 Upstream's rebuildServiceMode() no longer says whether the mode changed
 (detectServiceMode() does), and the UI now rebinds by itself when the

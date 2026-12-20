@@ -1,7 +1,7 @@
 From 15fa32d213a4f08d2f25890e6c37e8dcb1f833e3 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Thu, 24 Sep 2026 23:59:57 +0530
-Subject: [PATCH 06/50] bitproxy: app picker with VPN/Direct switch per app and
+Subject: [PATCH 06/51] bitproxy: app picker with VPN/Direct switch per app and
  clone
 
 Lists apps with icons, search and a system-apps filter. Each app, clone

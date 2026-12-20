@@ -1,7 +1,7 @@
 From 4e55b2904a2fac534c75c499778990be4187f981 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:38:10 +0530
-Subject: [PATCH 13/50] bitproxy: diagnostics screen with redacted log export
+Subject: [PATCH 13/51] bitproxy: diagnostics screen with redacted log export
 
 Settings > BitProxy > Diagnostics shows VPN state, Always-on / Block,
 tunnel and phone DNS address, server group, remote DNS and strategy,

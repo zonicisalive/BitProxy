@@ -1,7 +1,7 @@
 From 243e97b302ef3f99a25c3b36d5a98619ca4bd73d Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 26 Sep 2026 18:01:55 +0530
-Subject: [PATCH 42/50] bitproxy: update source is BitProxy releases only;
+Subject: [PATCH 42/51] bitproxy: update source is BitProxy releases only;
  clearer update track names
 
 F-Droid only has upstream SFA (another app id and signing key), so it is

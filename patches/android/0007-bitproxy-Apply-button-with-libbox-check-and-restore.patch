@@ -1,7 +1,7 @@
 From 36b4a06212f1a41cdc974ef7ad8428eaf029c9b5 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:05:23 +0530
-Subject: [PATCH 07/50] bitproxy: Apply button with libbox check and restore
+Subject: [PATCH 07/51] bitproxy: Apply button with libbox check and restore
 
 Apply resolves live uids, generates the config, validates it with
 Libbox.checkConfig and only then writes it (atomically) into a Local

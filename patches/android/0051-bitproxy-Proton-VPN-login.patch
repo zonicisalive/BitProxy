@@ -1,0 +1,761 @@
+From 2be45fce2c8e8a477f93f4c77ca01bf169c6a9fb Mon Sep 17 00:00:00 2001
+From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:35:51 +0530
+Subject: [PATCH 51/51] bitproxy: Proton VPN login
+
+---
+ app/build.gradle.kts                          |   1 +
+ .../sfa/bitproxy/providers/Proton.kt          | 286 ++++++++++++++++++
+ .../sfa/bitproxy/providers/ProtonSrp.kt       | 127 ++++++++
+ .../sfa/bitproxy/providers/Provider.kt        |   9 +-
+ .../sfa/bitproxy/ui/CaptchaDialog.kt          | 100 ++++++
+ .../sfa/bitproxy/ui/ProvidersCard.kt          |  36 ++-
+ .../sfa/bitproxy/providers/ProtonTest.kt      |  99 ++++++
+ 7 files changed, 649 insertions(+), 9 deletions(-)
+ create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
+ create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProtonSrp.kt
+ create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/CaptchaDialog.kt
+ create mode 100644 app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
+
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 0409940..baccabc 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -217,6 +217,7 @@ dependencies {
+     implementation("androidx.preference:preference-ktx:1.2.1")
+     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
++    implementation("org.bouncycastle:bcprov-jdk18on:1.87") // BitProxy: Proton VPN login (bcrypt, Ed25519)
+     implementation("com.android.tools.smali:smali-dexlib2:3.0.10") {
+         exclude(group = "com.google.guava", module = "guava")
+     }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
+new file mode 100644
+index 0000000..8feffea
+--- /dev/null
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
+@@ -0,0 +1,286 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy.providers
++
++import kotlinx.serialization.Serializable
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.intOrNull
++import kotlinx.serialization.json.jsonArray
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.longOrNull
++import kotlinx.serialization.json.put
++import org.bouncycastle.math.ec.rfc8032.Ed25519
++import java.net.URLEncoder
++import java.security.MessageDigest
++import java.security.SecureRandom
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++import kotlin.io.encoding.Base64
++import kotlin.io.encoding.ExperimentalEncodingApi
++import kotlin.math.min
++
++/**
++ * Proton VPN, through the API of Proton's own apps. The password is proved with SRP and never sent
++ * or stored. The login registers a key made on this phone as a WireGuard configuration named
++ * "BitProxy", the same thing as creating one on account.protonvpn.com, valid for up to a year.
++ * That key and the tunnel address (10.2.0.2) work on every server. One server per city.
++ */
++@OptIn(ExperimentalEncodingApi::class)
++object Proton : Provider {
++    private const val API = "https://vpn-api.proton.me"
++
++    // Proton answers only client names it knows. If it starts to refuse this version ("5003"),
++    // raise it to the current python-proton-vpn-api-core release.
++    private const val APP_VERSION = "linux-vpn-gui@5.8.11+aarch64"
++    private const val RENEW_BEFORE = 60 * 86400L
++
++    override val id = "proton"
++    override val name = "Proton VPN"
++    override val fields = listOf(
++        Field("username", "Proton username or email"),
++        Field("password", "Password", secret = true),
++        Field("code", "2FA code, if you use one", optional = true),
++    )
++    override val help = "Your password isn't sent or stored. The login adds a WireGuard configuration named BitProxy " +
++        "to your Proton account, valid for up to a year. To renew it: Choose locations → Save."
++
++    override fun login(values: Map<String, String>, state: Provider.State) {
++        val username = values["username"].orEmpty()
++        val info = post("/auth/info", buildJsonObject { put("Username", username) }, values[CAPTCHA])
++        fun field(o: JsonObject, key: String) = o.str(key) ?: throw ApiException("Unexpected answer from Proton (no $key).")
++        val proofs = ProtonSrp.proofs(
++            info["Version"]?.jsonPrimitive?.intOrNull ?: 0,
++            values["password"].orEmpty(),
++            field(info, "Salt"),
++            field(info, "Modulus"),
++            field(info, "ServerEphemeral"),
++        )
++        val session = post(
++            "/auth",
++            buildJsonObject {
++                put("Username", username)
++                put("ClientEphemeral", Base64.encode(proofs.clientEphemeral))
++                put("ClientProof", Base64.encode(proofs.clientProof))
++                put("SRPSession", field(info, "SRPSession"))
++            },
++            values[CAPTCHA],
++        )
++        if (session.str("ServerProof") != Base64.encode(proofs.serverProof)) throw ApiException("Proton's server could not prove its identity. Login stopped.")
++        saveTokens(state, session)
++        state["username"] = username
++
++        val scopes = session["Scopes"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
++        if ("vpn" !in scopes && "twofactor" in scopes) {
++            val code = values["code"].orEmpty().filterNot { it == ' ' }
++            if (code.isEmpty()) throw ApiException("This account uses two-factor login. Enter the code from your authenticator app too. Security keys don't work here.")
++            call(state, "/auth/2fa", "POST", buildJsonObject { put("TwoFactorCode", code) })
++        }
++        val vpn = call(state, "/vpn/v2")["VPN"]?.jsonObject
++        state["tier"] = (vpn?.get("MaxTier")?.jsonPrimitive?.intOrNull ?: 0).toString()
++        state["plan"] = vpn?.get("PlanTitle")?.jsonPrimitive?.contentOrNull
++        newKey(state)
++    }
++
++    override fun status(state: Provider.State) = listOfNotNull(
++        state["username"],
++        state["plan"],
++        state["expires"]?.toLongOrNull()?.let { "valid until " + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it * 1000)) },
++    ).joinToString(" · ")
++
++    override fun locations(state: Provider.State) =
++        parseServers(callText(state, "/vpn/v1/logicals?SecureCoreFilter=all&WithState=true"), state["tier"]?.toIntOrNull() ?: 0)
++
++    // The list is many megabytes, so it is decoded into these instead of a JsonElement tree.
++    @Serializable
++    private class Logicals(val LogicalServers: List<Logical>)
++
++    @Serializable
++    private class Logical(
++        val Name: String,
++        val ExitCountry: String,
++        val City: String? = null,
++        val Tier: Int = 0,
++        val Features: Int = 0,
++        val Score: Double = Double.MAX_VALUE,
++        val Status: Int = 0,
++        val Servers: List<Physical> = emptyList(),
++    )
++
++    @Serializable
++    private class Physical(val EntryIP: String, val Status: Int = 0, val X25519PublicKey: String? = null)
++
++    private val lenient = Json {
++        ignoreUnknownKeys = true
++        coerceInputValues = true
++    }
++
++    /** The best server (lowest score) per city, without Secure Core (1) and Tor (2) servers. */
++    fun parseServers(json: String, maxTier: Int): List<Location> = lenient.decodeFromString(Logicals.serializer(), json).LogicalServers
++        .filter { it.Status == 1 && it.Features and 3 == 0 && it.Tier in min(1, maxTier)..maxTier }
++        .groupBy { it.ExitCountry to it.City.orEmpty() }
++        .mapNotNull { (place, servers) ->
++            val (country, city) = place
++            val (server, physical) = servers.sortedBy { it.Score }.firstNotNullOfOrNull { s ->
++                s.Servers.firstOrNull { it.Status == 1 && it.X25519PublicKey != null }?.let { s to it }
++            } ?: return@mapNotNull null
++            val countryName = Locale("", if (country == "UK") "GB" else country).getDisplayCountry(Locale.ENGLISH)
++            Location(
++                "$country/$city",
++                if (city.isEmpty()) countryName else "$countryName · $city",
++                mapOf(
++                    "name" to if (city.isEmpty()) "Proton $countryName" else "Proton $city $country",
++                    "server" to server.Name,
++                    "ip" to physical.EntryIP,
++                    "key" to physical.X25519PublicKey!!,
++                ),
++            )
++        }.sortedBy { it.label }
++
++    override fun confs(state: Provider.State, picked: List<Location>): List<ServerConf> {
++        val expires = state["expires"]?.toLongOrNull() ?: 0
++        if (expires < System.currentTimeMillis() / 1000 + RENEW_BEFORE) newKey(state)
++        return picked.map { ServerConf(it.extra.getValue("name"), conf(state.require("private_key"), it)) }
++    }
++
++    fun conf(privateKey: String, loc: Location) = wgConf(
++        privateKey,
++        listOf("10.2.0.2/32"),
++        listOf("10.2.0.1"),
++        loc.extra.getValue("key"),
++        "${loc.extra["ip"]}:51820",
++        loc.extra["server"],
++    )
++
++    override fun logout(state: Provider.State) {
++        val removed = runCatching { state["serial"]?.let { call(state, "/vpn/v1/certificate", "DELETE", buildJsonObject { put("SerialNumber", it) }) } }
++        call(state, "/auth", "DELETE")
++        removed.getOrThrow()
++    }
++
++    /** Registers a fresh key. An older one simply runs out, so servers in use keep working until Apply. */
++    private fun newKey(state: Provider.State) {
++        val seed = ByteArray(32).also { SecureRandom().nextBytes(it) }
++        val r = call(
++            state,
++            "/vpn/v1/certificate",
++            "POST",
++            buildJsonObject {
++                put("ClientPublicKey", publicKeyPem(seed))
++                put("Duration", "${365 * 24 * 60} min")
++                put("Mode", "persistent")
++                put("DeviceName", "BitProxy")
++            },
++        )
++        state["private_key"] = wireGuardKey(seed)
++        state["serial"] = r["SerialNumber"]?.jsonPrimitive?.contentOrNull
++        state["expires"] = r["ExpirationTime"]?.jsonPrimitive?.longOrNull?.toString()
++    }
++
++    /** Proton registers Ed25519 keys; this is the fixed SubjectPublicKeyInfo header plus the key. */
++    fun publicKeyPem(seed: ByteArray): String {
++        val key = ByteArray(32).also { Ed25519.generatePublicKey(seed, 0, it, 0) }
++        val header = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
++        return "-----BEGIN PUBLIC KEY-----\n${Base64.encode(header + key)}\n-----END PUBLIC KEY-----\n"
++    }
++
++    /** The X25519 private key that belongs to an Ed25519 [seed]. */
++    fun wireGuardKey(seed: ByteArray): String {
++        val h = MessageDigest.getInstance("SHA-512").digest(seed).copyOf(32)
++        h[0] = (h[0].toInt() and 248).toByte()
++        h[31] = ((h[31].toInt() and 127) or 64).toByte()
++        return Base64.encode(h)
++    }
++
++    private fun saveTokens(state: Provider.State, session: JsonObject) {
++        session.str("UID")?.let { state["uid"] = it }
++        state["access"] = session.str("AccessToken") ?: throw ApiException("Unexpected answer from Proton (no session).")
++        state["refresh"] = session.str("RefreshToken")
++    }
++
++    private val clientHeaders = mapOf("x-pm-appversion" to APP_VERSION, "User-Agent" to "BitProxy")
++
++    private fun post(path: String, body: JsonObject, captcha: String?): JsonObject {
++        val solved = if (captcha == null) emptyMap() else mapOf("x-pm-human-verification-token" to captcha, "x-pm-human-verification-token-type" to "captcha")
++        val r = Http.request(
++            API + path,
++            "POST",
++            clientHeaders + solved,
++            body.toString(),
++            error = { code, text ->
++                captchaUrl(text)?.let { throw CaptchaException(it) }
++                errorMessage(code, text)
++            },
++        )
++        return Http.json(r).jsonObject
++    }
++
++    /** The page to solve when Proton answers "human verification required" and accepts a CAPTCHA for it. */
++    fun captchaUrl(text: String): String? = runCatching {
++        val json = Http.json(text).jsonObject
++        val details = json["Details"]!!.jsonObject
++        val methods = details["HumanVerificationMethods"]!!.jsonArray.map { it.jsonPrimitive.content }
++        if (json["Code"]!!.jsonPrimitive.intOrNull != 9001 || "captcha" !in methods) return null
++        "$API/core/v4/captcha?Token=" + URLEncoder.encode(details.str("HumanVerificationToken")!!, "UTF-8")
++    }.getOrNull()
++
++    private fun call(state: Provider.State, path: String, method: String = "GET", body: JsonObject? = null) =
++        Http.json(callText(state, path, method, body)).jsonObject
++
++    /** A request with the session; an expired access token is refreshed once. */
++    private fun callText(state: Provider.State, path: String, method: String = "GET", body: JsonObject? = null): String {
++        var expired = false
++        fun send() = Http.request(
++            API + path,
++            method,
++            clientHeaders + sessionHeaders(state),
++            body?.toString(),
++            error = { code, text ->
++                expired = code == 401
++                errorMessage(code, text)
++            },
++        )
++        return try {
++            send()
++        } catch (e: ApiException) {
++            if (!expired) throw e
++            refresh(state)
++            send()
++        }
++    }
++
++    private fun sessionHeaders(state: Provider.State) =
++        mapOf("x-pm-uid" to state.require("uid"), "Authorization" to "Bearer ${state.require("access")}")
++
++    private fun refresh(state: Provider.State) {
++        val body = buildJsonObject {
++            put("ResponseType", "token")
++            put("GrantType", "refresh_token")
++            put("RefreshToken", state.require("refresh"))
++            put("RedirectURI", "http://protonmail.ch")
++        }
++        val r = Http.request(
++            "$API/auth/refresh",
++            "POST",
++            clientHeaders + sessionHeaders(state),
++            body.toString(),
++            error = { code, text -> if (code in 400..422) "Proton ended this session. Log out here and log in again." else errorMessage(code, text) },
++        )
++        saveTokens(state, Http.json(r).jsonObject)
++    }
++
++    fun errorMessage(code: Int, text: String): String {
++        val json = runCatching { Http.json(text).jsonObject }.getOrNull()
++        return when (val apiCode = json?.get("Code")?.jsonPrimitive?.intOrNull) {
++            8002 -> "Wrong username or password."
++            9001 -> "Proton wants to check that you are human. Sign in once at account.proton.me in a browser on this phone and network, then try again here."
++            10002, 10003 -> "This Proton account is deleted or disabled."
++            10013 -> "Accounts with a separate mailbox password don't work here. Switch to one-password mode at account.proton.me."
++            5003 -> "Proton no longer accepts this version of BitProxy. Update the app."
++            else -> json?.str("Error") ?: if (code == 429) "Too many attempts. Wait a while and try again." else "Proton API error $code" + (apiCode?.let { " ($it)" } ?: "") + "."
++        }
++    }
++}
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProtonSrp.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProtonSrp.kt
+new file mode 100644
+index 0000000..01e13f4
+--- /dev/null
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProtonSrp.kt
+@@ -0,0 +1,127 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy.providers
++
++import org.bouncycastle.crypto.generators.BCrypt
++import org.bouncycastle.math.ec.rfc8032.Ed25519
++import java.math.BigInteger
++import java.security.MessageDigest
++import java.security.SecureRandom
++import kotlin.io.encoding.Base64
++import kotlin.io.encoding.ExperimentalEncodingApi
++
++/**
++ * Proton's variant of SRP-6a, ported from github.com/ProtonMail/go-srp (MIT): it proves the
++ * password to the server without sending it. All numbers are 2048-bit little-endian.
++ */
++@OptIn(ExperimentalEncodingApi::class)
++object ProtonSrp {
++    class Proofs(val clientEphemeral: ByteArray, val clientProof: ByteArray, val serverProof: ByteArray)
++
++    private const val BITS = 2048
++    private val ONE = BigInteger.ONE
++    private val TWO = BigInteger.valueOf(2)
++
++    /** Proton's modulus signing key (Ed25519), from the PGP key "proton@srp.modulus" in go-srp. */
++    private const val MODULUS_KEY = "16ead65d7c234de9aa8c3ec25e35d5c8a7f4a1fee7f42b662fcbfd7a79338201"
++
++    /** [secret] is only passed by tests. */
++    fun proofs(version: Int, password: String, salt: String, signedModulus: String, serverEphemeral: String, secret: BigInteger? = null): Proofs {
++        // Versions 0-2 are accounts whose password was last set before about 2015.
++        if (version !in 3..4) throw ApiException("This Proton account uses an old password format. Change the password at account.proton.me, then log in here.")
++        val modulus = verifiedModulus(signedModulus)
++        val b = Base64.decode(serverEphemeral)
++        val n = int(modulus)
++        val nMinus1 = n - ONE
++        val bInt = int(b)
++        checkParams(n, bInt)
++
++        val x = int(hashPassword(password, Base64.decode(salt), modulus))
++        val a = secret ?: randomSecret(nMinus1)
++        val aPub = bytes(TWO.modPow(a, n))
++        val k = int(hash(bytes(TWO), modulus)).mod(n)
++        val u = int(hash(aPub, b))
++        val base = (bInt - k * TWO.modPow(x, n)).mod(n)
++        val shared = bytes(base.modPow((u * x + a).mod(nMinus1), n))
++        val clientProof = hash(aPub, b, shared)
++        return Proofs(aPub, clientProof, hash(aPub, clientProof, shared))
++    }
++
++    private fun randomSecret(limit: BigInteger): BigInteger {
++        val random = SecureRandom()
++        while (true) {
++            val a = BigInteger(BITS, random)
++            if (a > BigInteger.valueOf(BITS * 2L) && a < limit) return a
++        }
++    }
++
++    private fun checkParams(n: BigInteger, b: BigInteger) {
++        val ok = n.bitLength() == BITS && n.mod(BigInteger.valueOf(8)).toInt() == 3 &&
++            b > ONE && b < n - ONE &&
++            n.shiftRight(1).isProbablePrime(20) && TWO.modPow(n.shiftRight(1), n) == n - ONE
++        if (!ok) throw ApiException("Proton sent invalid login parameters.")
++    }
++
++    private fun hashPassword(password: String, salt: ByteArray, modulus: ByteArray): ByteArray {
++        val fullSalt = salt + "proton".toByteArray()
++        if (fullSalt.size != 16) throw ApiException("Proton sent invalid login parameters.")
++        // bcrypt reads at most 72 bytes of the zero-terminated password.
++        val key = (password.toByteArray() + 0).let { it.copyOf(minOf(it.size, 72)) }
++        val digest = BCrypt.generate(key, fullSalt, 10)
++        val text = "$2y$10$" + bcryptBase64(fullSalt) + bcryptBase64(digest.copyOf(23))
++        return hash(text.toByteArray(), modulus)
++    }
++
++    private const val STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
++    private const val BCRYPT = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
++
++    private fun bcryptBase64(data: ByteArray) = Base64.encode(data).trimEnd('=').map { BCRYPT[STD.indexOf(it)] }.joinToString("")
++
++    /** SHA-512 over the data with a counter byte, four times: 2048 bits. */
++    private fun hash(vararg parts: ByteArray): ByteArray {
++        val data = parts.reduce(ByteArray::plus)
++        return (0..3).map { MessageDigest.getInstance("SHA-512").digest(data + it.toByte()) }.reduce(ByteArray::plus)
++    }
++
++    private fun int(littleEndian: ByteArray) = BigInteger(1, littleEndian.reversedArray())
++
++    private fun bytes(n: BigInteger): ByteArray {
++        val little = n.toByteArray().reversedArray()
++        return little.copyOf(BITS / 8) // pads with zeros, or drops BigInteger's sign byte
++    }
++
++    /** The base64 modulus inside a PGP clear-signed message, after checking Proton's signature. */
++    fun verifiedModulus(message: String): ByteArray = try {
++        val lines = message.replace("\r\n", "\n").trim().lines()
++        val sigStart = lines.indexOf("-----BEGIN PGP SIGNATURE-----")
++        check(lines.first() == "-----BEGIN PGP SIGNED MESSAGE-----" && lines.last() == "-----END PGP SIGNATURE-----")
++        val text = lines.subList(lines.indexOf("") + 1, sigStart).single()
++        val armor = lines.subList(sigStart, lines.size - 1).dropWhile { it.isNotEmpty() }.filter { it.isNotEmpty() && !it.startsWith("=") }
++        check(validSignature(text.toByteArray(), Base64.decode(armor.joinToString(""))))
++        Base64.decode(text)
++    } catch (e: RuntimeException) {
++        throw ApiException("Proton's login parameters have no valid signature. Login stopped.")
++    }
++
++    /** One OpenPGP v4 signature packet (RFC 4880 5.2.3): Ed25519 over SHA-256. */
++    private fun validSignature(text: ByteArray, packet: ByteArray): Boolean {
++        fun u8(i: Int) = packet[i].toInt() and 0xff
++        fun u16(i: Int) = (u8(i) shl 8) or u8(i + 1)
++        check(u8(0) == 0xc2 && u8(1) == packet.size - 2)
++        check(u8(2) == 4 && u8(3) == 1 && u8(4) == 22 && u8(5) == 8)
++        val hashedEnd = 8 + u16(6)
++        val hashed = packet.copyOfRange(2, hashedEnd)
++        val trailer = byteArrayOf(4, 0xff.toByte(), 0, 0, (hashed.size shr 8).toByte(), hashed.size.toByte())
++        val digest = MessageDigest.getInstance("SHA-256").digest(text + hashed + trailer)
++        var i = hashedEnd + 2 + u16(hashedEnd) + 2
++        val signature = ByteArray(64)
++        for (end in listOf(32, 64)) { // R and S, without leading zeros
++            val size = (u16(i) + 7) / 8
++            check(size <= 32)
++            packet.copyInto(signature, end - size, i + 2, i + 2 + size)
++            i += 2 + size
++        }
++        check(i == packet.size)
++        val key = BigInteger(MODULUS_KEY, 16).toByteArray()
++        return Ed25519.verify(signature, 0, key, 0, digest, 0, digest.size)
++    }
++}
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
+index 24bb889..b126c96 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
+@@ -26,7 +26,12 @@ data class Location(val code: String, val label: String, val extra: Map<String,
+ /** A server to store: file name without .conf, and the wg-quick text. */
+ data class ServerConf(val name: String, val text: String)
+ 
+-class ApiException(message: String) : Exception(message)
++open class ApiException(message: String) : Exception(message)
++
++/** The provider wants a CAPTCHA: show [url] to the user, then log in again with the result as value [CAPTCHA]. */
++class CaptchaException(val url: String) : ApiException("Solve the CAPTCHA to continue.")
++
++const val CAPTCHA = "captcha"
+ 
+ /**
+  * A VPN provider BitProxy can log in to. Each login stores what it needs in its own private
+@@ -63,7 +68,7 @@ interface Provider {
+ }
+ 
+ object Providers {
+-    val all: List<Provider> = listOf(Mullvad, Ivpn, Pia, AirVpn, AzireVpn, NordVpn, Warp)
++    val all: List<Provider> = listOf(Mullvad, Ivpn, Pia, AirVpn, AzireVpn, NordVpn, Proton, Warp)
+ 
+     fun state(p: Provider) = Provider.State(p.id)
+ 
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/CaptchaDialog.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/CaptchaDialog.kt
+new file mode 100644
+index 0000000..99e7dae
+--- /dev/null
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/CaptchaDialog.kt
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy.ui
++
++import android.annotation.SuppressLint
++import android.webkit.JavascriptInterface
++import android.webkit.WebResourceError
++import android.webkit.WebResourceRequest
++import android.webkit.WebView
++import android.webkit.WebViewClient
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.safeDrawingPadding
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.viewinterop.AndroidView
++import androidx.compose.ui.window.Dialog
++import androidx.compose.ui.window.DialogProperties
++
++/** Shows the provider's own CAPTCHA page for the user to solve. [onSolved] gets the token it hands back. */
++@SuppressLint("SetJavaScriptEnabled")
++@Composable
++fun CaptchaDialog(url: String, onSolved: (String) -> Unit, onCancel: () -> Unit) {
++    var error by remember(url) { mutableStateOf<String?>(null) }
++    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
++        Surface(Modifier.fillMaxSize()) {
++            Column(Modifier.safeDrawingPadding()) {
++                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
++                    Text("Solve the CAPTCHA to continue", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
++                    TextButton(onClick = onCancel) { Text("Cancel") }
++                }
++                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
++                AndroidView(
++                    modifier = Modifier.fillMaxSize(),
++                    factory = { context ->
++                        WebView(context).apply {
++                            settings.javaScriptEnabled = true
++                            settings.domStorageEnabled = true
++                            settings.allowFileAccess = false
++                            settings.allowContentAccess = false
++                            var done = false
++                            addJavascriptInterface(
++                                CaptchaBridge { token ->
++                                    post {
++                                        if (!done && token.isNotBlank()) {
++                                            done = true
++                                            onSolved(token)
++                                        }
++                                    }
++                                },
++                                "AndroidInterface",
++                            )
++                            webViewClient = object : WebViewClient() {
++                                // Links out of the page (help, privacy) would replace the CAPTCHA.
++                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.isForMainFrame
++
++                                override fun onPageFinished(view: WebView, url: String) = view.evaluateJavascript(LISTENER, null)
++
++                                override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
++                                    if (request.isForMainFrame) error = "Could not load the CAPTCHA. Cancel and try again."
++                                }
++                            }
++                            loadUrl(url)
++                        }
++                    },
++                    onRelease = { it.destroy() },
++                )
++            }
++        }
++    }
++}
++
++/** Proton's page calls AndroidInterface.receiveResponse itself when this object exists. */
++private class CaptchaBridge(private val onToken: (String) -> Unit) {
++    @JavascriptInterface
++    fun receiveResponse(token: String) = onToken(token)
++
++    /** The page offers a new challenge by itself. */
++    @JavascriptInterface
++    fun receiveExpiredResponse(@Suppress("UNUSED_PARAMETER") token: String?) = Unit
++}
++
++/** Some versions of the page post a message to the window, like on the web, instead. */
++private const val LISTENER = """window.addEventListener('message', function (e) {
++    var d = e.data;
++    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (_) { return; } }
++    if (d && (d.type === 'pm_captcha' || d.type === 'proton_captcha') && d.token) AndroidInterface.receiveResponse(d.token);
++});"""
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt
+index d8c4327..cde26b1 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt
+@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.text.input.PasswordVisualTransformation
+ import androidx.compose.ui.unit.dp
++import io.nekohasekai.sfa.bitproxy.providers.CAPTCHA
++import io.nekohasekai.sfa.bitproxy.providers.CaptchaException
+ import io.nekohasekai.sfa.bitproxy.providers.Location
+ import io.nekohasekai.sfa.bitproxy.providers.Provider
+ import io.nekohasekai.sfa.bitproxy.providers.Providers
+@@ -104,6 +106,21 @@ fun ProvidersCard(onServersChanged: () -> Unit) {
+ 
+     loginFor?.let { p ->
+         val values = remember(p) { p.fields.associate { it.key to mutableStateOf("") } }
++        var captchaUrl by remember(p) { mutableStateOf<String?>(null) }
++        var solved by remember(p) { mutableStateOf<String?>(null) }
++
++        fun login() = run {
++            val input = values.mapValues { it.value.value } + listOfNotNull(solved?.let { CAPTCHA to it })
++            try {
++                withContext(Dispatchers.IO) { Providers.login(p, input) }
++            } catch (e: CaptchaException) {
++                captchaUrl = e.url
++                return@run
++            }
++            loginFor = null
++            openLocations(p)
++        }
++
+         AlertDialog(
+             onDismissRequest = { if (!busy) loginFor = null },
+             title = { Text("${p.name} login") },
+@@ -125,16 +142,21 @@ fun ProvidersCard(onServersChanged: () -> Unit) {
+             },
+             confirmButton = {
+                 val ready = p.fields.all { it.optional || values.getValue(it.key).value.isNotBlank() }
+-                TextButton(enabled = !busy && ready, onClick = {
+-                    run {
+-                        withContext(Dispatchers.IO) { Providers.login(p, values.mapValues { it.value.value }) }
+-                        loginFor = null
+-                        openLocations(p)
+-                    }
+-                }) { Text(if (busy) "Logging in…" else if (p.fields.isEmpty()) "Register" else "Log in") }
++                TextButton(enabled = !busy && ready, onClick = { login() }) { Text(if (busy) "Logging in…" else if (p.fields.isEmpty()) "Register" else "Log in") }
+             },
+             dismissButton = { TextButton(enabled = !busy, onClick = { loginFor = null }) { Text("Cancel") } },
+         )
++        captchaUrl?.let { url ->
++            CaptchaDialog(
++                url,
++                onSolved = {
++                    captchaUrl = null
++                    solved = it
++                    login()
++                },
++                onCancel = { captchaUrl = null },
++            )
++        }
+     }
+ 
+     manage?.let { p ->
+diff --git a/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt b/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
+new file mode 100644
+index 0000000..f37f174
+--- /dev/null
++++ b/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
+@@ -0,0 +1,99 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy.providers
++
++import io.nekohasekai.sfa.bitproxy.wireguard.ParseResult
++import io.nekohasekai.sfa.bitproxy.wireguard.WireGuardConfParser
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertThrows
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.math.BigInteger
++import java.util.Base64
++
++/** Login math against the test vectors of github.com/ProtonMail/go-srp and ProtonVPN/go-vpn-lib; nothing here is a real account. */
++class ProtonTest {
++    private val signedModulus = """-----BEGIN PGP SIGNED MESSAGE-----
++Hash: SHA256
++
++W2z5HBi8RvsfYzZTS7qBaUxxPhsfHJFZpu3Kd6s1JafNrCCH9rfvPLrfuqocxWPgWDH2R8neK7PkNvjxto9TStuY5z7jAzWRvFWN9cQhAKkdWgy0JY6ywVn22+HFpF4cYesHrqFIKUPDMSSIlWjBVmEJZ/MusD44ZT29xcPrOqeZvwtCffKtGAIjLYPZIEbZKnDM1Dm3q2K/xS5h+xdhjnndhsrkwm9U9oyA2wxzSXFL+pdfj2fOdRwuR5nW0J2NFrq3kJjkRmpO/Genq1UW+TEknIWAb6VzJJJA244K/H8cnSx2+nSNZO3bbo6Ys228ruV9A8m6DhxmS+bihN3ttQ==
++-----BEGIN PGP SIGNATURE-----
++Version: ProtonMail
++Comment: https://protonmail.com
++
++wl4EARYIABAFAlwB1j0JEDUFhcTpUY8mAAD8CgEAnsFnF4cF0uSHKkXa1GIa
++GO86yMV4zDZEZcDSJo0fgr8A/AlupGN9EdHlsrZLmTA1vhIx+rOgxdEff28N
++kvNM7qIK
++=q6vu
++-----END PGP SIGNATURE-----"""
++    private val serverEphemeral = "l13IQSVFBEV0ZZREuRQ4ZgP6OpGiIfIjbSDYQG3Yp39FkT2B/k3n1ZhwqrAdy+qvPPFq/le0b7UDtayoX4aOTJihoRvifas8Hr3icd9nAHqd0TUBbkZkT6Iy6UpzmirCXQtEhvGQIdOLuwvy+vZWh24G2ahBM75dAqwkP961EJMh67/I5PA5hJdQZjdPT5luCyVa7BS1d9ZdmuR0/VCjUOdJbYjgtIH7BQoZs+KacjhUN8gybu+fsycvTK3eC+9mCN2Y6GdsuCMuR3pFB0RF9eKae7cA6RbJfF1bjm0nNfWLXzgKguKBOeF3GEAsnCgK68q82/pq9etiUDizUlUBcA=="
++
++    /** What go-srp's test draws from math/rand with seed 42. */
++    private val secret = BigInteger("538c7f96b164bf1b97bb9f4bb472e89f5b1484f25209c9d9343e92ba09dd9d52dfd79b4d76429b617a0c9f9f0d3ba55b0cc0d6144c888535841acbe0709b0758083f61d375bc02b41df4f91929e18fda9e6f82e54e748e81e79e4bbd6fe34cdcba843ee8d63e8c4ffe1cebea546d8fac13dd1aac04ce2ea2877c5579cfa2c78e1b0bafae881b82a751108a42ed3c903caa43465a78620616978aed0ce3c6c4f3ae7bc3e0495b5712fefdbe0c102887e100dacd2d885f692cb607da00a11c1c7071e796a2dc2dc25a5b74b2e129705e273f05c92326828e2b056e3817658e1061498947fdf344410ed4c116023fa8e3576b6fed27ff8974bac0cafd9ad05692b1", 16)
++
++    private fun b64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
++
++    @Test fun srpMatchesProtonsVectors() {
++        val p = ProtonSrp.proofs(4, "abc123", "yKlc5/CvObfoiw==", signedModulus, serverEphemeral, secret)
++        assertEquals("Qb+1+jEqHRqpJ3nEJX2FEj0kXgCIWHngO0eT4R2Idkwke/ceCIUmQa0RfTYU53ybO1AVergtb7N0W/3bathdHT9FAHhy0vDGQDg/yPnuUneqV76NuU+pQHnO83gcjmZjDq/zvRRSD7dtIORRK97xhdR9W9bG5XRGr2c9Zev40YVcXgUiNUG/0zHSKQfEhUpMKxdauKtGC+dZnZzU6xaU0qvulYEsraawurRf0b1VXwohM6KE52Fj5xlS2FWZ3Mg0WIOC5KW5ziI6QirEUDK2pH/Rxvu4HcW9aMuppUmHk9Bm6kdg99o3vl0G7OgmEI7y6iyEYmXqH44XGORJ2sDMxQ==", b64(p.clientProof))
++        assertEquals("SLCSIClioSAtozauZZzcJuVPyY+MjnxfJSgEe9y6RafgjlPqnhQTZclRKPGsEhxVyWan7PIzhL+frPyZNaE1QaV5zbqz1yf9RXpGyTjZwU3FuVCJpkhp6iiCK3Wd2SemxawFXC06dgAdJ7I3HKvfkXeMANOUUh5ofjnJtXg42OGp4x1lKoFcH+IbB/CvRNQCmRTyhOiBJmZyUFwxHXLT/h+PlD0XSehcyybIIBIsscQ7ZPVPxQw4BqlqoYzTjjXPJxLxeQUQm2g9bPzT+izuR0VOPDtjt+dXrWny90k2nzS0Bs2YvNIqbJn1aQwFZr42p/O1I9n5S3mYtMgGk/7b1g==", b64(p.serverProof))
++    }
++
++    @Test fun forgedModulusIsRefused() {
++        ProtonSrp.verifiedModulus(signedModulus)
++        assertThrows(ApiException::class.java) { ProtonSrp.verifiedModulus(signedModulus.replace("W2z5", "W2z6")) }
++        assertThrows(ApiException::class.java) { ProtonSrp.verifiedModulus(signedModulus.replace("AlupGN9", "AlupGN8")) }
++        assertThrows(ApiException::class.java) { ProtonSrp.verifiedModulus(signedModulus + "\nmore") }
++    }
++
++    @Test fun keysMatchProtonsVectors() {
++        val seed = Base64.getDecoder().decode("MC4CAQAwBQYDK2VwBCIEIJ1oDfMF/1sQ21ug3MtsR4gS/fSKrQjpltGaKPOzLrJW").takeLast(32).toByteArray()
++        assertTrue("\nMCowBQYDK2VwAyEAS5Ckco6UeuqtjCrl+fbP1a91G32dyOgWE+Rh7fZkjIk=\n" in Proton.publicKeyPem(seed))
++        assertEquals("uDiY1T9gYZO90r2fC63At9T2CnV1X8/NfWaQ/v/gT2g=", Proton.wireGuardKey(seed))
++    }
++
++    private val key = "ha4StsG0IysrJajzBTO1FDtTQSsP128CdQegmOFqp94="
++
++    private fun server(name: String, city: String?, tier: Int, score: Double, ip: String, features: Int = 0, status: Int = 1, physicalStatus: Int = 1) =
++        """{"Name": "$name", "ExitCountry": "${name.take(2)}", "City": ${city?.let { "\"$it\"" }}, "Tier": $tier, "Features": $features, "Score": $score, "Status": $status, "Load": 5,
++            "Servers": [{"EntryIP": "$ip", "Status": $physicalStatus, "X25519PublicKey": "$key"}]}"""
++
++    private val list = listOf(
++        server("DE#1", "Berlin", 2, 2.0, "192.0.2.1"),
++        server("DE#2", "Berlin", 2, 1.0, "192.0.2.2", features = 12),
++        server("DE#3", "Berlin", 2, 0.1, "192.0.2.3", status = 0),
++        server("DE#4", "Berlin", 2, 0.2, "192.0.2.4", physicalStatus = 0),
++        server("DE#5-TOR", "Berlin", 2, 0.3, "192.0.2.5", features = 2),
++        server("UK#1", null, 2, 1.0, "192.0.2.6"),
++        server("US-FREE#1", "Dallas", 0, 0.1, "192.0.2.7"),
++    ).joinToString(",", """{"Code": 1000, "LogicalServers": [""", "]}")
++
++    @Test fun bestServerPerCity() {
++        val locs = Proton.parseServers(list, 2)
++        assertEquals(listOf("Germany · Berlin", "United Kingdom"), locs.map { it.label })
++        assertEquals("DE#2", locs[0].extra["server"])
++        assertEquals(listOf("US/Dallas"), Proton.parseServers(list, 0).map { it.code })
++    }
++
++    @Test fun confParses() {
++        val loc = Proton.parseServers(list, 2).first()
++        val conf = (WireGuardConfParser.parse(Proton.conf("uDiY1T9gYZO90r2fC63At9T2CnV1X8/NfWaQ/v/gT2g=", loc), "${loc.extra["name"]}.conf") as ParseResult.Ok).conf
++        assertEquals("Proton Berlin DE", conf.name)
++        assertEquals("192.0.2.2", conf.peers.single().host)
++        assertEquals("10.2.0.2", conf.ipv4Address.address.toString())
++    }
++
++    @Test fun captchaPage() {
++        fun answer(code: Int, method: String) = """{"Code": $code, "Details": {"HumanVerificationMethods": ["$method"], "HumanVerificationToken": "a+b="}}"""
++        assertEquals("https://vpn-api.proton.me/core/v4/captcha?Token=a%2Bb%3D", Proton.captchaUrl(answer(9001, "captcha")))
++        assertNull(Proton.captchaUrl(answer(9001, "email")))
++        assertNull(Proton.captchaUrl(answer(8002, "captcha")))
++        assertNull(Proton.captchaUrl("<html>"))
++    }
++
++    @Test fun errors() {
++        assertEquals("Wrong username or password.", Proton.errorMessage(422, """{"Code": 8002, "Error": "x"}"""))
++        assertTrue("account.proton.me" in Proton.errorMessage(422, """{"Code": 9001}"""))
++        assertEquals("Proton API error 502.", Proton.errorMessage(502, "<html>"))
++    }
++}
+-- 
+2.56.0
+
