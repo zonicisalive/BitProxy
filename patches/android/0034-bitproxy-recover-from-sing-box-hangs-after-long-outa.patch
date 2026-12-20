@@ -1,7 +1,7 @@
 From 268fe4f6e06fec0660fe8294bcb2ee674a8d169c Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 10:14:46 +0530
-Subject: [PATCH 34/52] bitproxy: recover from sing-box hangs after long
+Subject: [PATCH 34/53] bitproxy: recover from sing-box hangs after long
  outages
 
 Seen on a OnePlus 15: OxygenOS switched Wi-Fi off at night with mobile

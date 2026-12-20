@@ -1,0 +1,464 @@
+From 9ffbbfab88f5e4fcdd931aed8664a6e04af13a67 Mon Sep 17 00:00:00 2001
+From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 00:21:33 +0530
+Subject: [PATCH 53/53] bitproxy: NetShield, server names, session notice; keep
+ the selected server after Save
+
+---
+ .../nekohasekai/sfa/bitproxy/BitProxyStore.kt | 21 +++++-
+ .../sfa/bitproxy/providers/Proton.kt          | 66 +++++++++++++++----
+ .../sfa/bitproxy/providers/Provider.kt        | 43 +++++++++++-
+ .../sfa/bitproxy/providers/ProviderNotice.kt  | 46 +++++++++++++
+ .../sfa/bitproxy/ui/DashboardServersCard.kt   |  4 +-
+ .../sfa/bitproxy/ui/ProvidersCard.kt          | 33 +++++++++-
+ .../sfa/bitproxy/providers/ProtonTest.kt      | 27 ++++++++
+ 7 files changed, 218 insertions(+), 22 deletions(-)
+ create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProviderNotice.kt
+
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt
+index 82db521..eabad4c 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt
+@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
+ import java.io.File
+ 
+ /** An imported server: the stored file plus either a WireGuard config or another sing-box server type. */
+-data class StoredServer(val file: File, val tag: String, val conf: WireGuardConf?, val proxy: ProxyServer?) {
++data class StoredServer(val file: File, val tag: String, val conf: WireGuardConf?, val proxy: ProxyServer?, val serverName: String? = null) {
+     val isWireGuard get() = conf != null
+ 
+     /** "VLESS · host:port", "WireGuard · host:port" and so on, for lists. */
+@@ -63,16 +63,29 @@ object BitProxyStore {
+     fun servers(): List<StoredServer> {
+         val files = serversDir.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }
+         val wg = files.filter { !it.name.endsWith(".json") }.mapNotNull { f ->
+-            (WireGuardConfParser.parse(f.readText(), f.name) as? ParseResult.Ok)?.let { f to it.conf }
++            val text = f.readText()
++            (WireGuardConfParser.parse(text, f.name) as? ParseResult.Ok)?.let { Triple(f, it.conf, serverName(text)) }
+         }
+         val proxies = files.filter { it.name.endsWith(".json") }.mapNotNull { f ->
+             runCatching { f to ProxyServer(f.name.removeSuffix(".json"), Http.json(f.readText()) as JsonObject) }.getOrNull()
+         }
+         val tags = ConfigGenerator.tags(wg.map { it.second.name } + proxies.map { it.second.name })
+-        return wg.mapIndexed { i, (f, c) -> StoredServer(f, tags[i], c, null) } +
++        return wg.mapIndexed { i, (f, c, name) -> StoredServer(f, tags[i], c, null, name) } +
+             proxies.mapIndexed { i, (f, p) -> StoredServer(f, tags[wg.size + i], null, p) }
+     }
+ 
++    /** The provider's name for the server: the comment right after or right before [Peer], e.g. "# DE#42". */
++    fun serverName(conf: String): String? {
++        val lines = conf.lines().map { it.trim() }
++        val peer = lines.indexOfFirst { it.equals("[Peer]", ignoreCase = true) }
++        return listOf(peer + 1, peer - 1).firstNotNullOfOrNull { i ->
++            lines.getOrNull(i)?.takeIf { peer >= 0 && it.startsWith("#") }?.drop(1)?.trim()?.takeIf { it.length in 1..60 }
++        }
++    }
++
++    /** Goes up whenever a stored server changes, so open screens can reload the list. */
++    val changes = androidx.compose.runtime.mutableIntStateOf(0)
++
+     /** Imports a file from a document URI: WireGuard, OpenVPN, sing-box JSON or share links. */
+     fun import(uri: Uri): List<ImportResult> {
+         val name = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "server.conf"
+@@ -120,6 +133,7 @@ object BitProxyStore {
+ 
+     fun delete(server: StoredServer) {
+         server.file.delete()
++        changes.intValue++
+         if (BitProxyPrefs.selectedServer == server.tag) BitProxyPrefs.selectedServer = null
+     }
+ 
+@@ -131,6 +145,7 @@ object BitProxyStore {
+             tmp.delete()
+             return null
+         }
++        changes.intValue++
+         return target
+     }
+ 
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
+index 2419b41..d6a7f06 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
+@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
+ import kotlinx.serialization.json.jsonPrimitive
+ import kotlinx.serialization.json.longOrNull
+ import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
+ import org.bouncycastle.math.ec.rfc8032.Ed25519
+ import java.net.URLEncoder
+ import java.security.MessageDigest
+@@ -198,21 +199,52 @@ object Proton : Provider {
+         if (expires < System.currentTimeMillis() / 1000 + RENEW_BEFORE) newKey(state)
+     }
+ 
++    /** NetShield is part of the key's registration with Proton, and only for paid plans. */
++    override fun setting(state: Provider.State): Setting? {
++        if ((state["tier"]?.toIntOrNull() ?: 0) == 0) return null
++        return Setting(
++            "NetShield",
++            listOf("Off", "Block malware", "Block malware, ads and trackers"),
++            netShield(state),
++            "Proton's blocker, for apps that go through the VPN. Works on every Proton server.",
++        )
++    }
++
++    private fun netShield(state: Provider.State) = state["netshield"]?.toIntOrNull()?.coerceIn(0, 2) ?: 0
++
++    /** Registers the same key again with the new level, so the stored servers don't change. */
++    override fun changeSetting(state: Provider.State, selected: Int) {
++        register(state, state.require("public_key"), selected, renew = true)
++        state["netshield"] = selected.toString()
++    }
++
+     /** Registers a fresh key. An older one simply runs out, so servers in use keep working until Apply. */
+     private fun newKey(state: Provider.State) {
+         val seed = ByteArray(32).also { SecureRandom().nextBytes(it) }
+-        val r = call(
+-            state,
+-            "/vpn/v1/certificate",
+-            "POST",
+-            buildJsonObject {
+-                put("ClientPublicKey", publicKeyPem(seed))
+-                put("Duration", "${365 * 24 * 60} min")
+-                put("Mode", "persistent")
+-                put("DeviceName", "BitProxy")
+-            },
+-        )
++        val publicKey = publicKeyPem(seed)
++        val level = if ((state["tier"]?.toIntOrNull() ?: 0) == 0) 0 else netShield(state)
++        register(state, publicKey, level, renew = false)
+         state["private_key"] = wireGuardKey(seed)
++        state["public_key"] = publicKey
++    }
++
++    /** The request of Proton's website for a WireGuard configuration, with its default features. */
++    fun registration(publicKey: String, netShield: Int, renew: Boolean) = buildJsonObject {
++        put("ClientPublicKey", publicKey)
++        put("Duration", "${365 * 24 * 60} min")
++        putJsonObject("Features") {
++            put("NetShieldLevel", netShield)
++            put("RandomNAT", true)
++            put("PortForwarding", false)
++            put("SplitTCP", true) // VPN Accelerator
++        }
++        put("Mode", "persistent")
++        put("DeviceName", "BitProxy")
++        if (renew) put("Renew", true)
++    }
++
++    private fun register(state: Provider.State, publicKey: String, netShield: Int, renew: Boolean) {
++        val r = call(state, "/vpn/v1/certificate", "POST", registration(publicKey, netShield, renew))
+         state["serial"] = r["SerialNumber"]?.jsonPrimitive?.contentOrNull
+         state["expires"] = r["ExpirationTime"]?.jsonPrimitive?.longOrNull?.toString()
+     }
+@@ -304,11 +336,21 @@ object Proton : Provider {
+             "POST",
+             clientHeaders + sessionHeaders(state),
+             body.toString(),
+-            error = { code, text -> if (code in 400..422) "Proton ended this session. Log out here and log in again." else errorMessage(code, text) },
++            error = { code, text ->
++                val message = errorMessage(code, text)
++                if (sessionEnded(code, text)) throw SessionEndedException("Proton ended this session. Log in again.")
++                message
++            },
+         )
+         saveTokens(state, Http.json(r).jsonObject)
+     }
+ 
++    /** A refused refresh token; not an outdated app (5003), a CAPTCHA (9001) or a busy server. */
++    fun sessionEnded(code: Int, text: String): Boolean {
++        val apiCode = runCatching { Http.json(text).jsonObject["Code"]?.jsonPrimitive?.intOrNull }.getOrNull()
++        return code in listOf(400, 401, 422) && apiCode != null && apiCode != 5003 && apiCode != 9001
++    }
++
+     fun errorMessage(code: Int, text: String): String {
+         val json = runCatching { Http.json(text).jsonObject }.getOrNull()
+         return when (val apiCode = json?.get("Code")?.jsonPrimitive?.intOrNull) {
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
+index 9db1464..fc319ae 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
+@@ -30,6 +30,12 @@ data class ServerConf(val name: String, val text: String)
+ 
+ open class ApiException(message: String) : Exception(message)
+ 
++/** The provider ended the session: only a new login helps. */
++class SessionEndedException(message: String) : ApiException(message)
++
++/** A choice on the provider's account page in BitProxy; [selected] is an index into [choices]. */
++data class Setting(val label: String, val choices: List<String>, val selected: Int, val help: String)
++
+ /** The provider wants a CAPTCHA: show [url] to the user, then log in again with the result as value [CAPTCHA]. */
+ class CaptchaException(val url: String) : ApiException("Solve the CAPTCHA to continue.")
+ 
+@@ -65,6 +71,11 @@ interface Provider {
+ 
+     val canRefresh: Boolean get() = false
+ 
++    fun setting(state: State): Setting? = null
++
++    /** Changes [setting] with the provider. The servers stay the same. */
++    fun changeSetting(state: State, selected: Int) {}
++
+     /** Undo the login on the provider's side (remove the key/device), if it has such a thing. */
+     fun logout(state: State) {}
+ 
+@@ -84,20 +95,41 @@ object Providers {
+ 
+     fun login(p: Provider, values: Map<String, String>) {
+         val s = state(p)
+-        p.login(values.mapValues { it.value.trim() }, s)
+-        s.prefs.edit { putBoolean("logged_in", true) }
++        // Pasted keys and names often have stray spaces; in a password they can be real.
++        p.login(values.mapValues { (k, v) -> if (k == "password") v else v.trim() }, s)
++        s.prefs.edit {
++            putBoolean("logged_in", true)
++            remove("refresh_error")
++            remove("session_ended")
++        }
++        ProviderNotice.cancel(p)
+         EventLog.log("${p.name}: logged in")
+     }
+ 
+     fun pickedCodes(p: Provider): Set<String> = state(p).prefs.getStringSet("locations", emptySet())!!
+ 
++    @Synchronized
++    fun changeSetting(p: Provider, selected: Int) = noticing(p) { p.changeSetting(state(p), selected) }
++
++    /** Remembers an ended session, so the account page offers a new login. */
++    fun <T> noticing(p: Provider, block: () -> T): T = try {
++        block()
++    } catch (e: SessionEndedException) {
++        state(p)["session_ended"] = "1"
++        throw e
++    }
++
++    fun sessionEnded(p: Provider) = state(p)["session_ended"] != null
++
+     /** Replaces this provider's servers with the picked locations. Returns the number saved. */
+     @Synchronized
+     fun save(p: Provider, picked: List<Location>): Int {
+         val s = state(p)
+-        val confs = p.confs(s, picked)
++        val confs = noticing(p) { p.confs(s, picked) }
++        val selected = BitProxyPrefs.selectedServer
+         removeServers(s)
+         val files = confs.mapNotNull { BitProxyStore.save("${it.name}.conf", it.text.toByteArray()).file?.name }
++        if (selected != null && BitProxyStore.servers().any { it.tag == selected }) BitProxyPrefs.selectedServer = selected
+         s.prefs.edit {
+             putStringSet("locations", picked.map { it.code }.toSet())
+             putStringSet("files", files.toSet())
+@@ -126,6 +158,10 @@ object Providers {
+             } catch (e: Exception) {
+                 failed = true
+                 s["refresh_error"] = e.message ?: e.javaClass.simpleName
++                if (e is SessionEndedException && s["session_ended"] == null) {
++                    s["session_ended"] = "1"
++                    ProviderNotice.sessionEnded(p)
++                }
+                 EventLog.log("${p.name}: server check failed: ${e.message}")
+             }
+         }
+@@ -139,6 +175,7 @@ object Providers {
+         runCatching { p.logout(s) }.onFailure { EventLog.log("${p.name}: logout on the provider failed: ${it.message}") }
+         removeServers(s)
+         s.prefs.edit { clear() }
++        ProviderNotice.cancel(p)
+         EventLog.log("${p.name}: logged out")
+     }
+ 
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProviderNotice.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProviderNotice.kt
+new file mode 100644
+index 0000000..36ecb44
+--- /dev/null
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/ProviderNotice.kt
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy.providers
++
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.Intent
++import android.os.Build
++import androidx.core.app.NotificationCompat
++import io.nekohasekai.sfa.Application
++import io.nekohasekai.sfa.R
++import io.nekohasekai.sfa.compose.MainActivity
++
++/** "Log in again" notification, shown once per ended session. */
++object ProviderNotice {
++    private const val CHANNEL = "bitproxy_providers"
++    private const val ID = 0xB18
++
++    fun sessionEnded(p: Provider) = runCatching {
++        val nm = Application.notification
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            nm.createNotificationChannel(NotificationChannel(CHANNEL, "VPN provider login", NotificationManager.IMPORTANCE_DEFAULT))
++        }
++        val text = "The VPN still works, but its servers are no longer refreshed. Log in again: Settings > BitProxy > VPN providers > ${p.name}."
++        val open = PendingIntent.getActivity(
++            Application.application,
++            0,
++            Intent(Application.application, MainActivity::class.java),
++            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
++        )
++        nm.notify(
++            p.id,
++            ID,
++            NotificationCompat.Builder(Application.application, CHANNEL)
++                .setSmallIcon(R.drawable.ic_menu)
++                .setContentTitle("${p.name} ended your session")
++                .setContentText(text)
++                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
++                .setContentIntent(open)
++                .setAutoCancel(true)
++                .build(),
++        )
++    }
++
++    fun cancel(p: Provider) = runCatching { Application.notification.cancel(p.id, ID) }
++}
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardServersCard.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardServersCard.kt
+index 7259b2d..a729635 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardServersCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardServersCard.kt
+@@ -97,7 +97,7 @@ fun DashboardServersCard(serviceStatus: Status) {
+     val handler = remember { GroupDelays() }
+     var collapsed by remember { mutableStateOf(BitProxyPrefs.dashboardServersCollapsed) }
+ 
+-    LaunchedEffect(Unit) { servers = withContext(Dispatchers.IO) { BitProxyStore.servers() } }
++    LaunchedEffect(BitProxyStore.changes.intValue) { servers = withContext(Dispatchers.IO) { BitProxyStore.servers() } }
+ 
+     // Group updates only while the dashboard shows this card and the VPN runs.
+     DisposableEffect(running) {
+@@ -242,7 +242,7 @@ fun DashboardServersCard(serviceStatus: Status) {
+                         headlineContent = { Text(server.tag) },
+                         supportingContent = {
+                             Text(
+-                                latency,
++                                listOfNotNull(server.serverName?.takeIf { it != server.tag }, latency).joinToString(" · "),
+                                 style = MaterialTheme.typography.bodySmall,
+                                 color = if (down) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                             )
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt
+index cde26b1..7c6463f 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/ProvidersCard.kt
+@@ -17,6 +17,7 @@ import androidx.compose.material3.ListItem
+ import androidx.compose.material3.ListItemDefaults
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.RadioButton
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.text.input.PasswordVisualTransformation
+ import androidx.compose.ui.unit.dp
++import io.nekohasekai.sfa.bitproxy.BitProxyServiceHooks
+ import io.nekohasekai.sfa.bitproxy.providers.CAPTCHA
+ import io.nekohasekai.sfa.bitproxy.providers.CaptchaException
+ import io.nekohasekai.sfa.bitproxy.providers.Location
+@@ -69,7 +71,7 @@ fun ProvidersCard(onServersChanged: () -> Unit) {
+     }
+ 
+     fun openLocations(p: Provider) = run {
+-        val list = withContext(Dispatchers.IO) { p.locations(Providers.state(p)) }
++        val list = withContext(Dispatchers.IO) { Providers.noticing(p) { p.locations(Providers.state(p)) } }
+         picking = p to list
+     }
+ 
+@@ -166,11 +168,38 @@ fun ProvidersCard(onServersChanged: () -> Unit) {
+             text = {
+                 Column {
+                     Text(runCatching { p.status(Providers.state(p)) }.getOrNull() ?: "Logged in")
++                    remember(p, refresh) { runCatching { p.setting(Providers.state(p)) }.getOrNull() }?.let { setting ->
++                        Text(setting.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
++                        Text(setting.help, style = MaterialTheme.typography.bodySmall)
++                        setting.choices.forEachIndexed { i, choice ->
++                            Row(
++                                verticalAlignment = Alignment.CenterVertically,
++                                modifier = Modifier.fillMaxWidth().clickable(enabled = !busy && i != setting.selected) {
++                                    run {
++                                        withContext(Dispatchers.IO) { Providers.changeSetting(p, i) }
++                                        // The provider reads it when the tunnel connects.
++                                        BitProxyServiceHooks.restartVpn("${p.name}: ${setting.label} changed")
++                                    }
++                                },
++                            ) {
++                                RadioButton(selected = i == setting.selected, onClick = null, modifier = Modifier.padding(8.dp))
++                                Text(choice)
++                            }
++                        }
++                    }
+                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                 }
+             },
+             confirmButton = {
+-                TextButton(enabled = !busy, onClick = { openLocations(p) }) { Text(if (busy) "Loading…" else "Choose locations") }
++                if (remember(p, refresh) { Providers.sessionEnded(p) }) {
++                    TextButton(enabled = !busy, onClick = {
++                        manage = null
++                        error = null
++                        loginFor = p
++                    }) { Text("Log in again") }
++                } else {
++                    TextButton(enabled = !busy, onClick = { openLocations(p) }) { Text(if (busy) "Loading…" else "Choose locations") }
++                }
+             },
+             dismissButton = {
+                 TextButton(enabled = !busy, onClick = {
+diff --git a/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt b/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
+index dce4677..2579576 100644
+--- a/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
++++ b/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
+@@ -1,9 +1,12 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ package io.nekohasekai.sfa.bitproxy.providers
+ 
++import io.nekohasekai.sfa.bitproxy.BitProxyStore
+ import io.nekohasekai.sfa.bitproxy.wireguard.ParseResult
+ import io.nekohasekai.sfa.bitproxy.wireguard.WireGuardConfParser
++import kotlinx.serialization.json.jsonObject
+ import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertNull
+ import org.junit.Assert.assertThrows
+ import org.junit.Assert.assertTrue
+@@ -103,6 +106,30 @@ kvNM7qIK
+         assertNull(refresh("192.0.2.3", picked = setOf("UK/")))
+     }
+ 
++    @Test fun registrationCarriesNetShield() {
++        val first = Proton.registration("PEM", 0, renew = false)
++        assertEquals("0", first["Features"]!!.jsonObject["NetShieldLevel"].toString())
++        assertNull(first["Renew"])
++        val change = Proton.registration("PEM", 2, renew = true)
++        assertEquals("2", change["Features"]!!.jsonObject["NetShieldLevel"].toString())
++        assertEquals("true", change["Renew"].toString())
++    }
++
++    @Test fun onlyARefusedTokenEndsTheSession() {
++        assertTrue(Proton.sessionEnded(422, """{"Code": 10013, "Error": "Invalid refresh token"}"""))
++        assertFalse(Proton.sessionEnded(422, """{"Code": 5003}"""))
++        assertFalse(Proton.sessionEnded(400, "<html>proxy error</html>"))
++        assertFalse(Proton.sessionEnded(503, """{"Code": 7001}"""))
++    }
++
++    @Test fun serverNameFromTheConf() {
++        val loc = Proton.parseServers(list, 2).first()
++        assertEquals("DE#2", BitProxyStore.serverName(Proton.conf(key, loc)))
++        // A file downloaded from Proton's website has it after [Peer].
++        assertEquals("NL-FREE#1", BitProxyStore.serverName("[Interface]\n# Key for x\nDNS = 10.2.0.1\n\n[Peer]\n# NL-FREE#1\nPublicKey = x"))
++        assertNull(BitProxyStore.serverName("[Interface]\n# Key for x\n\n[Peer]\nPublicKey = x"))
++    }
++
+     @Test fun captchaPage() {
+         fun answer(code: Int, method: String) = """{"Code": $code, "Details": {"HumanVerificationMethods": ["$method"], "HumanVerificationToken": "a+b="}}"""
+         assertEquals("https://vpn-api.proton.me/core/v4/captcha?Token=a%2Bb%3D", Proton.captchaUrl(answer(9001, "captcha")))
+-- 
+2.56.0
+

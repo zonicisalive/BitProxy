@@ -1,7 +1,7 @@
 From 3af914a9eb139432cb1ca23aaf05ac57bf60399e Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:11:00 +0530
-Subject: [PATCH 08/52] bitproxy: service start fallback and failure
+Subject: [PATCH 08/53] bitproxy: service start fallback and failure
  notification
 
 - When the system starts the VPN (Always-on, boot) and no usable profile

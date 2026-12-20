@@ -1,7 +1,7 @@
 From 4f779f11ceb8c57bb588e65d46ce3d0e2b2885fe Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Mon, 28 Sep 2026 14:23:02 +0530
-Subject: [PATCH 43/52] bitproxy: TUN stack gvisor, so Android can't break all
+Subject: [PATCH 43/53] bitproxy: TUN stack gvisor, so Android can't break all
  TCP
 
 With the default "mixed" stack, TCP goes through a kernel socket that

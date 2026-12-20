@@ -1,7 +1,7 @@
 From 1fff04c7005cdbf754d32036b67f1443c13cc638 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:17:41 +0530
-Subject: [PATCH 09/52] bitproxy: Always-on/lockdown badge and stop
+Subject: [PATCH 09/53] bitproxy: Always-on/lockdown badge and stop
  confirmation
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

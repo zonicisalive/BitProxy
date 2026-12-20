@@ -42,6 +42,7 @@ update source: it only has the original sing-box app.
     the VPN runs, BitProxy checks daily, and when the tunnel stops carrying traffic, replaces
     servers that went offline and renews the key. If Proton asks for a CAPTCHA, BitProxy shows it
     and continues once you solve it.
+    NetShield (malware, or malware, ads and trackers) is on the same page, for paid plans.
   - PIA forgets keys that stay unused for a while: if a PIA server stops working, choose its
     locations again to register fresh keys.
 - **Share to import:** share a server file, links or a subscription URL to BitProxy, or
