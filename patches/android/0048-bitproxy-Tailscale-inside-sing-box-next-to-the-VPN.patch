@@ -1,7 +1,7 @@
 From fd1801d66547a78fe185a340706a9ed222858c58 Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 31 Oct 2026 16:38:37 +0530
-Subject: [PATCH 48/51] bitproxy: Tailscale inside sing-box, next to the VPN
+Subject: [PATCH 48/52] bitproxy: Tailscale inside sing-box, next to the VPN
 
 Android allows one VPN app at a time, so the Tailscale app cannot run while
 BitProxy does. A "Tailscale" switch in the BitProxy settings instead adds a

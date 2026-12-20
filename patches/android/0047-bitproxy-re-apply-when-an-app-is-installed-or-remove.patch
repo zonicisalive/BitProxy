@@ -1,7 +1,7 @@
 From f8e9c6b789d394085ae3533cff97b4d4c52d9992 Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Thu, 15 Oct 2026 00:17:57 +0530
-Subject: [PATCH 47/51] bitproxy: re-apply when an app is installed or removed
+Subject: [PATCH 47/52] bitproxy: re-apply when an app is installed or removed
  in a clone or work profile
 
 Package broadcasts only arrive for our own user, so an app reinstalled

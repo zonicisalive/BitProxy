@@ -1,0 +1,462 @@
+From ba11b1b44743f03f05cf5b241ee5ae7e4251f4c3 Mon Sep 17 00:00:00 2001
+From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 00:10:13 +0530
+Subject: [PATCH 52/52] bitproxy: refresh Proton servers and key automatically
+
+---
+ .../nekohasekai/sfa/bitproxy/BitProxyPrefs.kt | 15 ++++
+ .../sfa/bitproxy/BitProxyServiceHooks.kt      |  2 +
+ .../nekohasekai/sfa/bitproxy/BitProxyStore.kt |  2 +-
+ .../sfa/bitproxy/ServerRefresher.kt           | 88 +++++++++++++++++++
+ .../nekohasekai/sfa/bitproxy/TunnelHealth.kt  |  3 +-
+ .../sfa/bitproxy/providers/Proton.kt          | 77 +++++++++++-----
+ .../sfa/bitproxy/providers/Provider.kt        | 40 +++++++++
+ .../sfa/bitproxy/ServerRefresherTest.kt       | 23 +++++
+ .../sfa/bitproxy/providers/ProtonTest.kt      | 20 +++++
+ 9 files changed, 248 insertions(+), 22 deletions(-)
+ create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/ServerRefresher.kt
+ create mode 100644 app/src/test/java/io/nekohasekai/sfa/bitproxy/ServerRefresherTest.kt
+
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt
+index b8ce9ca..1381527 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyPrefs.kt
+@@ -94,6 +94,21 @@ object BitProxyPrefs {
+         get() = prefs.getLong("last_quick_restart", 0)
+         set(value) = prefs.edit(commit = true) { putLong("last_quick_restart", value) }
+ 
++    /** Last successful daily check of provider servers (see ServerRefresher). */
++    var lastServerRefresh: Long
++        get() = prefs.getLong("last_server_refresh", 0)
++        set(value) = prefs.edit { putLong("last_server_refresh", value) }
++
++    /** Last daily check, successful or not. */
++    var lastServerRefreshTry: Long
++        get() = prefs.getLong("last_server_refresh_try", 0)
++        set(value) = prefs.edit { putLong("last_server_refresh_try", value) }
++
++    /** When dead tunnels caused a check; committed because a process restart may follow. */
++    var deadTunnelChecks: List<Long>
++        get() = prefs.getString("dead_tunnel_checks", "")!!.split(',').mapNotNull { it.toLongOrNull() }
++        set(value) = prefs.edit(commit = true) { putString("dead_tunnel_checks", value.joinToString(",")) }
++
+     var updaterEnabledOnce: Boolean
+         get() = prefs.getBoolean("updater_enabled_once", false)
+         set(value) = prefs.edit { putBoolean("updater_enabled_once", value) }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
+index bcb8aad..e96cd1d 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyServiceHooks.kt
+@@ -95,6 +95,7 @@ object BitProxyServiceHooks {
+         Ipv6Watcher.start()
+         AppWatcher.start()
+         TunnelHealth.start()
++        ServerRefresher.start()
+     }
+ 
+     /**
+@@ -118,6 +119,7 @@ object BitProxyServiceHooks {
+         Ipv6Watcher.stop()
+         AppWatcher.stop()
+         TunnelHealth.stop()
++        ServerRefresher.stop()
+     }
+ 
+     /** BoxService's start mode: sticky, so Android restarts the VPN if it kills our process. */
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt
+index 5c4a56b..82db521 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/BitProxyStore.kt
+@@ -143,7 +143,7 @@ object BitProxyStore {
+     }
+ 
+     /** Keeps the name readable (it becomes the endpoint tag) but safe as a file name. */
+-    private fun safeFileName(name: String) = name.replace(Regex("""[/\\:*?"<>|\u0000-\u001f]"""), "_").trim().trimStart('.').ifEmpty { "server" }.take(100)
++    fun safeFileName(name: String) = name.replace(Regex("""[/\\:*?"<>|\u0000-\u001f]"""), "_").trim().trimStart('.').ifEmpty { "server" }.take(100)
+ 
+     private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+         val out = java.io.ByteArrayOutputStream()
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ServerRefresher.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ServerRefresher.kt
+new file mode 100644
+index 0000000..feaf69b
+--- /dev/null
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ServerRefresher.kt
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy
++
++import io.nekohasekai.sfa.bitproxy.providers.Providers
++import io.nekohasekai.sfa.database.Settings
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.async
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.isActive
++import kotlinx.coroutines.launch
++
++/**
++ * Keeps provider servers alive while the VPN runs: once a day, servers the provider lists as
++ * offline are replaced and keys are renewed; when the tunnel stops carrying traffic, right away.
++ * Working servers are never touched, so a check normally doesn't interrupt anything.
++ */
++object ServerRefresher {
++    private const val DAY_MS = 24 * 3600_000L
++    private const val HOUR_MS = 3600_000L
++    private const val RETRY_MS = 6 * HOUR_MS
++    private const val DEAD_WINDOW_MS = 3 * HOUR_MS
++    private const val DEAD_GAP_MS = 10 * 60_000L
++    private const val DEAD_PER_DAY = 4
++
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++    private var job: Job? = null
++
++    fun start() {
++        job?.cancel()
++        job = scope.launch {
++            delay(15_000)
++            while (isActive) {
++                val now = System.currentTimeMillis()
++                val due = now - BitProxyPrefs.lastServerRefresh >= DAY_MS && now - BitProxyPrefs.lastServerRefreshTry >= RETRY_MS
++                if (due && Ipv6Watcher.networkUp) {
++                    BitProxyPrefs.lastServerRefreshTry = now
++                    refresh(avoidCurrent = false)
++                }
++                delay(HOUR_MS)
++            }
++        }
++    }
++
++    fun stop() {
++        job?.cancel()
++        job = null
++    }
++
++    /**
++     * Nothing gets through the tunnel. First time: replace the server if it is listed as offline.
++     * Again within 3 hours: the list is wrong about it, so use another server of the same city.
++     * Then leave it: the network itself may be blocking the VPN. True if a new server is in use.
++     * Limits (see [deadTunnelStep]) keep a blocked network from flooding the provider.
++     */
++    suspend fun onTunnelDead(): Boolean {
++        val now = System.currentTimeMillis()
++        val past = BitProxyPrefs.deadTunnelChecks
++        val step = deadTunnelStep(now, past) ?: return false
++        BitProxyPrefs.deadTunnelChecks = (past + now).takeLast(DEAD_PER_DAY)
++        return refresh(avoidCurrent = step == 1)
++    }
++
++    /** 0 = replace if offline, 1 = use another server, null = not now: at most 2 checks in 3 hours, 4 a day, 10 min apart. */
++    fun deadTunnelStep(now: Long, past: List<Long>): Int? {
++        val ages = past.map { now - it }.filter { it in 0 until DAY_MS }
++        if (ages.size >= DEAD_PER_DAY || ages.any { it < DEAD_GAP_MS }) return null
++        return ages.count { it < DEAD_WINDOW_MS }.takeIf { it < 2 }
++    }
++
++    /** Runs in its own scope: applying restarts the health check, which may be the caller. */
++    private suspend fun refresh(avoidCurrent: Boolean): Boolean = scope.async {
++        // Another profile is in use: BitProxy's servers don't matter now.
++        if (Settings.selectedProfile != BitProxyPrefs.profileId) return@async false
++        val servers = BitProxyStore.servers()
++        val inUse = when {
++            !avoidCurrent -> emptySet()
++            BitProxyPrefs.autoPick -> servers.map { it.file.name }.toSet()
++            else -> setOfNotNull((servers.firstOrNull { it.tag == BitProxyPrefs.selectedServer } ?: servers.firstOrNull())?.file?.name)
++        }
++        val changed = Providers.refresh(avoid = inUse)
++        if (changed == 0 || !BitProxyServiceHooks.running) return@async false
++        val outcome = BitProxyApplier.apply(serviceRunning = true)
++        outcome is BitProxyApplier.Outcome.Applied && outcome.reloaded && !outcome.unchanged
++    }.await()
++}
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/TunnelHealth.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/TunnelHealth.kt
+index 6cb004c..fa2d3ca 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/TunnelHealth.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/TunnelHealth.kt
+@@ -85,7 +85,7 @@ object TunnelHealth {
+                 if (failures >= 2) {
+                     failures = 0
+                     restarts++
+-                    BitProxyServiceHooks.restartVpn("no traffic through the tunnel").join()
++                    if (!ServerRefresher.onTunnelDead()) BitProxyServiceHooks.restartVpn("no traffic through the tunnel").join()
+                 }
+             }
+         }
+@@ -116,6 +116,7 @@ object TunnelHealth {
+             // A server that is simply down would otherwise restart on every unlock: at most every 10 min.
+             if (System.currentTimeMillis() - BitProxyPrefs.lastQuickRestart < 10 * 60_000L) return@launch
+             BitProxyPrefs.lastQuickRestart = System.currentTimeMillis()
++            if (ServerRefresher.onTunnelDead()) return@launch
+             BitProxyServiceHooks.restartProcess("no traffic through the tunnel")
+         }
+     }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
+index 8feffea..2419b41 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Proton.kt
+@@ -1,6 +1,9 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ package io.nekohasekai.sfa.bitproxy.providers
+ 
++import io.nekohasekai.sfa.bitproxy.BitProxyStore
++import io.nekohasekai.sfa.bitproxy.StoredServer
++import io.nekohasekai.sfa.bitproxy.wireguard.WireGuardConf
+ import kotlinx.serialization.Serializable
+ import kotlinx.serialization.json.Json
+ import kotlinx.serialization.json.JsonObject
+@@ -36,6 +39,7 @@ object Proton : Provider {
+     // Proton answers only client names it knows. If it starts to refuse this version ("5003"),
+     // raise it to the current python-proton-vpn-api-core release.
+     private const val APP_VERSION = "linux-vpn-gui@5.8.11+aarch64"
++    private const val LOGICALS = "/vpn/v1/logicals?SecureCoreFilter=all&WithState=true"
+     private const val RENEW_BEFORE = 60 * 86400L
+ 
+     override val id = "proton"
+@@ -46,7 +50,7 @@ object Proton : Provider {
+         Field("code", "2FA code, if you use one", optional = true),
+     )
+     override val help = "Your password isn't sent or stored. The login adds a WireGuard configuration named BitProxy " +
+-        "to your Proton account, valid for up to a year. To renew it: Choose locations → Save."
++        "to your Proton account, valid for up to a year. While the VPN runs, BitProxy replaces servers that go offline and renews the key."
+ 
+     override fun login(values: Map<String, String>, state: Provider.State) {
+         val username = values["username"].orEmpty()
+@@ -89,10 +93,11 @@ object Proton : Provider {
+         state["username"],
+         state["plan"],
+         state["expires"]?.toLongOrNull()?.let { "valid until " + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it * 1000)) },
++        state["refresh_error"]?.let { "last server check failed: $it" },
+     ).joinToString(" · ")
+ 
+     override fun locations(state: Provider.State) =
+-        parseServers(callText(state, "/vpn/v1/logicals?SecureCoreFilter=all&WithState=true"), state["tier"]?.toIntOrNull() ?: 0)
++        parseServers(callText(state, LOGICALS), state["tier"]?.toIntOrNull() ?: 0)
+ 
+     // The list is many megabytes, so it is decoded into these instead of a JsonElement tree.
+     @Serializable
+@@ -118,31 +123,58 @@ object Proton : Provider {
+         coerceInputValues = true
+     }
+ 
+-    /** The best server (lowest score) per city, without Secure Core (1) and Tor (2) servers. */
+-    fun parseServers(json: String, maxTier: Int): List<Location> = lenient.decodeFromString(Logicals.serializer(), json).LogicalServers
++    /** The best server (lowest score) per city. */
++    fun parseServers(json: String, maxTier: Int): List<Location> = cities(json, maxTier).map { it.first() }.sortedBy { it.label }
++
++    /** The online servers of each city, best first, without Secure Core (1) and Tor (2) servers. */
++    private fun cities(json: String, maxTier: Int): List<List<Location>> = lenient.decodeFromString(Logicals.serializer(), json).LogicalServers
+         .filter { it.Status == 1 && it.Features and 3 == 0 && it.Tier in min(1, maxTier)..maxTier }
+         .groupBy { it.ExitCountry to it.City.orEmpty() }
+         .mapNotNull { (place, servers) ->
+             val (country, city) = place
+-            val (server, physical) = servers.sortedBy { it.Score }.firstNotNullOfOrNull { s ->
+-                s.Servers.firstOrNull { it.Status == 1 && it.X25519PublicKey != null }?.let { s to it }
+-            } ?: return@mapNotNull null
+             val countryName = Locale("", if (country == "UK") "GB" else country).getDisplayCountry(Locale.ENGLISH)
+-            Location(
+-                "$country/$city",
+-                if (city.isEmpty()) countryName else "$countryName · $city",
+-                mapOf(
+-                    "name" to if (city.isEmpty()) "Proton $countryName" else "Proton $city $country",
+-                    "server" to server.Name,
+-                    "ip" to physical.EntryIP,
+-                    "key" to physical.X25519PublicKey!!,
+-                ),
+-            )
+-        }.sortedBy { it.label }
++            servers.sortedBy { it.Score }.flatMap { server ->
++                server.Servers.filter { it.Status == 1 && it.X25519PublicKey != null }.map { physical ->
++                    Location(
++                        "$country/$city",
++                        if (city.isEmpty()) countryName else "$countryName · $city",
++                        mapOf(
++                            "name" to if (city.isEmpty()) "Proton $countryName" else "Proton $city $country",
++                            "server" to server.Name,
++                            "ip" to physical.EntryIP,
++                            "key" to physical.X25519PublicKey!!,
++                        ),
++                    )
++                }
++            }.ifEmpty { null }
++        }
++
++    override val canRefresh get() = true
++
++    override fun refresh(state: Provider.State, picked: Set<String>, current: List<StoredServer>, avoid: Set<String>): List<ServerConf> {
++        val list = callText(state, LOGICALS)
++        renewKey(state)
++        val confs = current.mapNotNull { s -> s.conf?.let { s.file.name to it } }.toMap()
++        return refreshed(list, state["tier"]?.toIntOrNull() ?: 0, picked, confs, avoid, state.require("private_key"))
++    }
++
++    /**
++     * Which of the [current] configs (by file name) to rewrite. A server stays while Proton lists it
++     * as online and it isn't in [avoid]. A city missing from the list is left alone.
++     */
++    fun refreshed(json: String, maxTier: Int, picked: Set<String>, current: Map<String, WireGuardConf>, avoid: Set<String>, privateKey: String) =
++        cities(json, maxTier).filter { it.first().code in picked }.mapNotNull { servers ->
++            val name = servers.first().extra.getValue("name")
++            val file = BitProxyStore.safeFileName(name) + ".conf"
++            val old = current[file] ?: return@mapNotNull null
++            val peer = old.peers.first()
++            val same = servers.firstOrNull { it.extra["ip"] == peer.host && it.extra["key"] == peer.publicKey }
++            val use = if (file in avoid) servers.firstOrNull { it.extra["ip"] != peer.host } ?: same else same ?: servers.first()
++            if (use == null || (use == same && old.privateKey == privateKey)) null else ServerConf(name, conf(privateKey, use))
++        }
+ 
+     override fun confs(state: Provider.State, picked: List<Location>): List<ServerConf> {
+-        val expires = state["expires"]?.toLongOrNull() ?: 0
+-        if (expires < System.currentTimeMillis() / 1000 + RENEW_BEFORE) newKey(state)
++        renewKey(state)
+         return picked.map { ServerConf(it.extra.getValue("name"), conf(state.require("private_key"), it)) }
+     }
+ 
+@@ -161,6 +193,11 @@ object Proton : Provider {
+         removed.getOrThrow()
+     }
+ 
++    private fun renewKey(state: Provider.State) {
++        val expires = state["expires"]?.toLongOrNull() ?: 0
++        if (expires < System.currentTimeMillis() / 1000 + RENEW_BEFORE) newKey(state)
++    }
++
+     /** Registers a fresh key. An older one simply runs out, so servers in use keep working until Apply. */
+     private fun newKey(state: Provider.State) {
+         val seed = ByteArray(32).also { SecureRandom().nextBytes(it) }
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
+index b126c96..9db1464 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/providers/Provider.kt
+@@ -6,7 +6,9 @@ import android.content.SharedPreferences
+ import androidx.core.content.edit
+ import io.nekohasekai.sfa.Application
+ import io.nekohasekai.sfa.bitproxy.BitProxyStore
++import io.nekohasekai.sfa.bitproxy.BitProxyPrefs
+ import io.nekohasekai.sfa.bitproxy.EventLog
++import io.nekohasekai.sfa.bitproxy.StoredServer
+ import kotlinx.serialization.json.Json
+ import kotlinx.serialization.json.JsonElement
+ import kotlinx.serialization.json.JsonObject
+@@ -55,6 +57,14 @@ interface Provider {
+ 
+     fun confs(state: State, picked: List<Location>): List<ServerConf>
+ 
++    /**
++     * New versions of the [current] servers that need one: offline, with an old key, or in [avoid]
++     * (file names). Servers that still work are left out. Default: this provider has no refresh.
++     */
++    fun refresh(state: State, picked: Set<String>, current: List<StoredServer>, avoid: Set<String>): List<ServerConf> = emptyList()
++
++    val canRefresh: Boolean get() = false
++
+     /** Undo the login on the provider's side (remove the key/device), if it has such a thing. */
+     fun logout(state: State) {}
+ 
+@@ -82,6 +92,7 @@ object Providers {
+     fun pickedCodes(p: Provider): Set<String> = state(p).prefs.getStringSet("locations", emptySet())!!
+ 
+     /** Replaces this provider's servers with the picked locations. Returns the number saved. */
++    @Synchronized
+     fun save(p: Provider, picked: List<Location>): Int {
+         val s = state(p)
+         val confs = p.confs(s, picked)
+@@ -94,6 +105,35 @@ object Providers {
+         return files.size
+     }
+ 
++    /**
++     * Refreshes the stored servers of every provider that supports it, in place, so names and the
++     * selected server stay. Returns how many changed. Deleted servers don't come back.
++     */
++    @Synchronized
++    fun refresh(avoid: Set<String>): Int {
++        var changed = 0
++        var failed = false
++        for (p in all.filter { it.canRefresh && state(it).loggedIn }) {
++            val s = state(p)
++            val files = s.prefs.getStringSet("files", emptySet())!!
++            val current = BitProxyStore.servers().filter { it.file.name in files }
++            if (current.isEmpty()) continue
++            try {
++                val confs = p.refresh(s, pickedCodes(p), current, avoid)
++                confs.forEach { if (BitProxyStore.save("${it.name}.conf", it.text.toByteArray()).ok) changed++ }
++                s["refresh_error"] = null
++                EventLog.log("${p.name}: servers checked, ${confs.size} replaced")
++            } catch (e: Exception) {
++                failed = true
++                s["refresh_error"] = e.message ?: e.javaClass.simpleName
++                EventLog.log("${p.name}: server check failed: ${e.message}")
++            }
++        }
++        if (!failed) BitProxyPrefs.lastServerRefresh = System.currentTimeMillis()
++        return changed
++    }
++
++    @Synchronized
+     fun logout(p: Provider) {
+         val s = state(p)
+         runCatching { p.logout(s) }.onFailure { EventLog.log("${p.name}: logout on the provider failed: ${it.message}") }
+diff --git a/app/src/test/java/io/nekohasekai/sfa/bitproxy/ServerRefresherTest.kt b/app/src/test/java/io/nekohasekai/sfa/bitproxy/ServerRefresherTest.kt
+new file mode 100644
+index 0000000..fbd0866
+--- /dev/null
++++ b/app/src/test/java/io/nekohasekai/sfa/bitproxy/ServerRefresherTest.kt
+@@ -0,0 +1,23 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package io.nekohasekai.sfa.bitproxy
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class ServerRefresherTest {
++    /** A tunnel that stays dead and is reported every 3 minutes for a day. */
++    @Test fun deadTunnelChecksAreLimited() {
++        val minute = 60_000L
++        val start = 1_000_000_000_000L
++        var past = emptyList<Long>()
++        val checks = mutableListOf<Pair<Long, Int>>()
++        for (m in 0L until 24 * 60 step 3) {
++            val now = start + m * minute
++            val step = ServerRefresher.deadTunnelStep(now, past) ?: continue
++            checks += m to step
++            past = (past + now).takeLast(4)
++        }
++        assertEquals(listOf(0L to 0, 12L to 1, 180L to 1, 192L to 1), checks)
++        assertEquals(0, ServerRefresher.deadTunnelStep(start + 2 * 24 * 60 * minute, past))
++    }
++}
+diff --git a/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt b/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
+index f37f174..dce4677 100644
+--- a/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
++++ b/app/src/test/java/io/nekohasekai/sfa/bitproxy/providers/ProtonTest.kt
+@@ -83,6 +83,26 @@ kvNM7qIK
+         assertEquals("10.2.0.2", conf.ipv4Address.address.toString())
+     }
+ 
++    @Test fun refreshOnlyReplacesWhatItMust() {
++        val mine = "uDiY1T9gYZO90r2fC63At9T2CnV1X8/NfWaQ/v/gT2g="
++        val file = "Proton Berlin DE.conf"
++        fun conf(ip: String, privateKey: String = mine) =
++            (WireGuardConfParser.parse(wgConf(privateKey, listOf("10.2.0.2/32"), listOf("10.2.0.1"), key, "$ip:51820"), file) as ParseResult.Ok).conf
++
++        /** The new server address, or null if Berlin is left alone. */
++        fun refresh(ip: String, avoid: Set<String> = emptySet(), privateKey: String = mine, json: String = list, picked: Set<String> = setOf("DE/Berlin", "UK/")) =
++            Proton.refreshed(json, 2, picked, mapOf(file to conf(ip, privateKey)), avoid, mine).also { r -> assertTrue(r.all { it.name == "Proton Berlin DE" }) }
++                .singleOrNull()?.let { (WireGuardConfParser.parse(it.text, file) as ParseResult.Ok).conf.peers.single().host }
++
++        assertNull(refresh("192.0.2.1")) // works, though not the best any more
++        assertEquals("192.0.2.2", refresh("192.0.2.3")) // offline
++        assertEquals("192.0.2.2", refresh("192.0.2.99")) // gone
++        assertEquals("192.0.2.1", refresh("192.0.2.2", avoid = setOf(file))) // listed online, but no traffic
++        assertEquals("192.0.2.1", refresh("192.0.2.1", privateKey = key)) // renewed key, same server
++        assertNull(refresh("192.0.2.3", json = """{"LogicalServers": []}""")) // odd answer: change nothing
++        assertNull(refresh("192.0.2.3", picked = setOf("UK/")))
++    }
++
+     @Test fun captchaPage() {
+         fun answer(code: Int, method: String) = """{"Code": $code, "Details": {"HumanVerificationMethods": ["$method"], "HumanVerificationToken": "a+b="}}"""
+         assertEquals("https://vpn-api.proton.me/core/v4/captcha?Token=a%2Bb%3D", Proton.captchaUrl(answer(9001, "captcha")))
+-- 
+2.56.0
+

@@ -38,8 +38,9 @@ update source: it only has the original sing-box app.
     from Nord Account → Manual setup), Proton VPN (username, password and 2FA code),
     Cloudflare WARP (free, no account).
   - Proton VPN: the password is never sent or stored. The login adds a WireGuard
-    configuration named BitProxy to the Proton account, valid for up to a year; choose the
-    locations again to renew it. If Proton asks for a CAPTCHA, BitProxy shows it
+    configuration named BitProxy to the Proton account, valid for up to a year; while
+    the VPN runs, BitProxy checks daily, and when the tunnel stops carrying traffic, replaces
+    servers that went offline and renews the key. If Proton asks for a CAPTCHA, BitProxy shows it
     and continues once you solve it.
   - PIA forgets keys that stay unused for a while: if a PIA server stops working, choose its
     locations again to register fresh keys.
