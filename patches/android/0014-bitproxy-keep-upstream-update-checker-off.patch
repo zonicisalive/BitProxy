@@ -1,4 +1,4 @@
-From 737d9efa38fc8d149bbb8f0bb86f9a2175af3452 Mon Sep 17 00:00:00 2001
+From 2b6df7e8303de8c4c403512655cab3a219584226 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:39:03 +0530
 Subject: [PATCH 14/50] bitproxy: keep upstream update checker off
@@ -12,10 +12,10 @@ off and mark the prompt as answered once the app has initialized.
  2 files changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/Application.kt b/app/src/main/java/io/nekohasekai/sfa/Application.kt
-index 68004b5..c23e620 100644
+index 5d98b8c..5415fb1 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/Application.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/Application.kt
-@@ -73,7 +73,7 @@ class Application : Application() {
+@@ -74,7 +74,7 @@ class Application : Application() {
              }.onFailure {
                  Log.w("Application", "setup libbox: ${it.message}")
              }

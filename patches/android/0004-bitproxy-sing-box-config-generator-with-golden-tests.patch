@@ -1,4 +1,4 @@
-From 5f9c000643a380657c827e851c3d165e35a9fbe9 Mon Sep 17 00:00:00 2001
+From f79895964d7913f3c14038fd39db14464ac74945 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Thu, 24 Sep 2026 23:47:06 +0530
 Subject: [PATCH 04/50] bitproxy: sing-box config generator with golden tests

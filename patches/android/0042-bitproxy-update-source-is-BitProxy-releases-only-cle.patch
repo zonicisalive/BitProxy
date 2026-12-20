@@ -1,4 +1,4 @@
-From 1d993d080c6b4c89bc71f503f819c92d73d31b5e Mon Sep 17 00:00:00 2001
+From 243e97b302ef3f99a25c3b36d5a98619ca4bd73d Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 26 Sep 2026 18:01:55 +0530
 Subject: [PATCH 42/50] bitproxy: update source is BitProxy releases only;

@@ -1,4 +1,4 @@
-From 81547f3dbd5e77aa3c19209f6a46c6f9af00e1b2 Mon Sep 17 00:00:00 2001
+From 268fe4f6e06fec0660fe8294bcb2ee674a8d169c Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 10:14:46 +0530
 Subject: [PATCH 34/50] bitproxy: recover from sing-box hangs after long

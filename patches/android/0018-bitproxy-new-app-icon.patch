@@ -1,4 +1,4 @@
-From 4985b0ce4a0ffb8ae4af30615dd94c4b1aa37eb2 Mon Sep 17 00:00:00 2001
+From 08421d188ca279ee3d2b62865a2f1eea1f97a6d7 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:51:34 +0530
 Subject: [PATCH 18/50] bitproxy: new app icon
@@ -23,7 +23,7 @@ files are untouched.
  create mode 100644 app/src/main/res/mipmap/ic_launcher_bitproxy.xml
 
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 08295b0..652bc4e 100644
+index bdf7c9d..8f1a4b6 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -40,7 +40,7 @@

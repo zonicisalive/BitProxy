@@ -1,4 +1,4 @@
-From a5c6b81bd1b69bdfd89e9b2ea7dd1cb6d767427b Mon Sep 17 00:00:00 2001
+From b6fca87e916df8e231544a37b4b09cc5058776c7 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 20:00:40 +0530
 Subject: [PATCH 38/50] bitproxy: name release files BitProxy-*
@@ -12,7 +12,7 @@ BitProxy-version-metadata.json.
  3 files changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index e484d2e..f98881a 100644
+index baef8eb..0409940 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -73,7 +73,7 @@ android {

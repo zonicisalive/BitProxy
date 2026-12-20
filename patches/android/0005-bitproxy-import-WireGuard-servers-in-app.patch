@@ -1,4 +1,4 @@
-From 98dd48d198143aef9650c4382c599d51a4414466 Mon Sep 17 00:00:00 2001
+From e942328b88438661137dec126c70ad782d5a27dd Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Thu, 24 Sep 2026 23:54:19 +0530
 Subject: [PATCH 05/50] bitproxy: import WireGuard servers in-app
@@ -406,7 +406,7 @@ index 8ab1513..8324f93 100644
          // Settings subscreens with slide animations
          composable(
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-index e480f9d..85e98e4 100644
+index 2a508ae..3dcbda0 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
 @@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
@@ -414,10 +414,10 @@ index e480f9d..85e98e4 100644
  import androidx.navigation.NavController
  import io.nekohasekai.sfa.R
 +import io.nekohasekai.sfa.bitproxy.ui.BitProxySettingsEntry
+ import io.nekohasekai.sfa.compose.theme.LocalStatusColors
  import io.nekohasekai.sfa.compose.topbar.LocalScaffoldPadding
  import io.nekohasekai.sfa.compose.topbar.OverrideTopBar
- import io.nekohasekai.sfa.database.Settings
-@@ -84,6 +85,7 @@ fun SettingsScreen(navController: NavController) {
+@@ -85,6 +86,7 @@ fun SettingsScreen(navController: NavController) {
                  bottom = scaffoldPadding.calculateBottomPadding() + 8.dp,
              ),
      ) {

@@ -1,4 +1,4 @@
-From e30e2bd0130533d6ef54d87f9dc73aa2099ecbaf Mon Sep 17 00:00:00 2001
+From 1fff04c7005cdbf754d32036b67f1443c13cc638 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:17:41 +0530
 Subject: [PATCH 09/50] bitproxy: Always-on/lockdown badge and stop
@@ -219,18 +219,18 @@ index 78d08d1..9c0e868 100644
              // Show cards when service is running OR if it's the Profiles card (always available)
              val serviceRunning = uiState.isStatusVisible
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
-index 5268278..48dc85f 100644
+index 11d0c31..de7ebfa 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/dashboard/DashboardViewModel.kt
-@@ -5,6 +5,7 @@ import io.nekohasekai.libbox.Libbox
- import io.nekohasekai.libbox.OutboundGroup
- import io.nekohasekai.libbox.StatusMessage
+@@ -7,6 +7,7 @@ import io.nekohasekai.libbox.StatusMessage
+ import io.nekohasekai.sfa.Application
+ import io.nekohasekai.sfa.R
  import io.nekohasekai.sfa.bg.BoxService
 +import io.nekohasekai.sfa.bitproxy.BitProxyServiceHooks
  import io.nekohasekai.sfa.compose.base.BaseViewModel
  import io.nekohasekai.sfa.compose.base.UiEvent
  import io.nekohasekai.sfa.constant.Status
-@@ -239,7 +240,7 @@ class DashboardViewModel :
+@@ -241,7 +242,7 @@ class DashboardViewModel :
  
      fun toggleService() {
          when (currentState.serviceStatus) {

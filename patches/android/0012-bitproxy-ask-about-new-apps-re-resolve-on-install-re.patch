@@ -1,4 +1,4 @@
-From d11f300a449a5ba1e9dccfc549e791fe4ce1f2ca Mon Sep 17 00:00:00 2001
+From 973f913e18acae4d3d1e75faab422ddb31634966 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:35:45 +0530
 Subject: [PATCH 12/50] bitproxy: ask about new apps, re-resolve on

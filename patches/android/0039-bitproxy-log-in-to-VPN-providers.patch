@@ -1,4 +1,4 @@
-From f7d45db7670aa361246f964d3412ebaef44fe2ba Mon Sep 17 00:00:00 2001
+From 1a1a31e8605767fc5b75bf6d12728e5be2027b37 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 20:28:31 +0530
 Subject: [PATCH 39/50] bitproxy: log in to VPN providers

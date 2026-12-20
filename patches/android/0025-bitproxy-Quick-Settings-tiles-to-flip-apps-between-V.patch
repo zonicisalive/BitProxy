@@ -1,4 +1,4 @@
-From f2f1ab45eb512255f6e1315c0e3e75eb45c1a856 Mon Sep 17 00:00:00 2001
+From a91791b9e513885700765b5f16684e9cd014ed6c Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:27:48 +0530
 Subject: [PATCH 25/50] bitproxy: Quick Settings tiles to flip apps between VPN
@@ -23,10 +23,10 @@ Apply.
  create mode 100644 app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/TilesCard.kt
 
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 652bc4e..d3f3e67 100644
+index 8f1a4b6..61e5a50 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -217,6 +217,48 @@
+@@ -234,6 +234,48 @@
              </intent-filter>
          </provider>
  

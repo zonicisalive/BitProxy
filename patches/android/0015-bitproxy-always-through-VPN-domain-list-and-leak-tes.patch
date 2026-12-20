@@ -1,4 +1,4 @@
-From 0480075b7b856093342dfe08c5f6bde5f5fe5c9d Mon Sep 17 00:00:00 2001
+From e8c8eb42a66751a4223b16703d5a816e30c8c4f0 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:41:52 +0530
 Subject: [PATCH 15/50] bitproxy: 'always through VPN' domain list and leak

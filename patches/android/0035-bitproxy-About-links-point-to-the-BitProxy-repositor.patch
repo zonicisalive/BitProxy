@@ -1,4 +1,4 @@
-From c6e320602c35201d595abdff1b358923d8934ecb Mon Sep 17 00:00:00 2001
+From f6e935d047c097c14f42555d64b14762841a655c Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 10:35:42 +0530
 Subject: [PATCH 35/50] bitproxy: About links point to the BitProxy repository
@@ -26,10 +26,10 @@ index fe9aece..3538812 100644
 +    const val DOCS_URL = "$SOURCE_URL#readme"
  }
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-index 7500ae7..ed842a5 100644
+index 5559e02..eb2fbc5 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-@@ -295,7 +295,7 @@ fun SettingsScreen(navController: NavController) {
+@@ -296,7 +296,7 @@ fun SettingsScreen(navController: NavController) {
                          .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                          .clickable {
                              val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)

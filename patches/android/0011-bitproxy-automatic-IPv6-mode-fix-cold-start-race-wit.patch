@@ -1,4 +1,4 @@
-From 98f26babbfc79127676231e751e9feed8d420352 Mon Sep 17 00:00:00 2001
+From febea62ebb2bd108de29c52943cd7188cf1d16ac Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:29:44 +0530
 Subject: [PATCH 11/50] bitproxy: automatic IPv6 mode; fix cold-start race with
@@ -32,7 +32,7 @@ Upstream hooks: 1 line in Application, 3 in BoxService.
  create mode 100644 app/src/test/java/io/nekohasekai/sfa/bitproxy/Ipv6DetectTest.kt
 
 diff --git a/app/src/main/java/io/nekohasekai/sfa/Application.kt b/app/src/main/java/io/nekohasekai/sfa/Application.kt
-index a02aac1..68004b5 100644
+index 024ced4..5d98b8c 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/Application.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/Application.kt
 @@ -19,6 +19,7 @@ import io.nekohasekai.sfa.bg.CrashReportManager
@@ -43,7 +43,7 @@ index a02aac1..68004b5 100644
  import io.nekohasekai.sfa.compose.screen.tools.TaildropFiles
  import io.nekohasekai.sfa.constant.Bugs
  import io.nekohasekai.sfa.database.Settings
-@@ -72,6 +73,7 @@ class Application : Application() {
+@@ -73,6 +74,7 @@ class Application : Application() {
              }.onFailure {
                  Log.w("Application", "setup libbox: ${it.message}")
              }

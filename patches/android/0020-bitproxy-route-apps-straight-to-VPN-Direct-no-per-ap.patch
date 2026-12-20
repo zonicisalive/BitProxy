@@ -1,4 +1,4 @@
-From b696b4f98136bc515f3b67ab8785b628c89238ca Mon Sep 17 00:00:00 2001
+From 0e5871844bbdcf35e0d9cc4bcb271757023afa3b Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:00:07 +0530
 Subject: [PATCH 20/50] bitproxy: route apps straight to VPN/Direct, no per-app

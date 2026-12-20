@@ -1,4 +1,4 @@
-From 142fb28ac7139620ded2933b5fd13a2828dd94c8 Mon Sep 17 00:00:00 2001
+From 7a5e8069a135dd1659748fe9bcb488f2954aa75f Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 19:44:33 +0530
 Subject: [PATCH 37/50] bitproxy: Mullvad login and share-to-import
@@ -28,10 +28,10 @@ text and applies right away when a BitProxy config exists.
  create mode 100644 app/src/test/java/io/nekohasekai/sfa/bitproxy/wireguard/Curve25519Test.kt
 
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index d3f3e67..41e13de 100644
+index 61e5a50..83c93ae 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -217,6 +217,28 @@
+@@ -234,6 +234,28 @@
              </intent-filter>
          </provider>
  

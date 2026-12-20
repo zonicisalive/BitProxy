@@ -1,4 +1,4 @@
-From ea80cf5dc8eac30bff2cf62f9c1e1befba0389e8 Mon Sep 17 00:00:00 2001
+From c11c6fc31c849417f886139680960231c5bda6b8 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:57:09 +0530
 Subject: [PATCH 19/50] bitproxy: notification controls; slower auto-pick tests

@@ -1,4 +1,4 @@
-From e951c5d8584cdb88dc26ccc85ea224c1906514f2 Mon Sep 17 00:00:00 2001
+From fd1801d66547a78fe185a340706a9ed222858c58 Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 31 Oct 2026 16:38:37 +0530
 Subject: [PATCH 48/50] bitproxy: Tailscale inside sing-box, next to the VPN

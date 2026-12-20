@@ -1,4 +1,4 @@
-From ac599dfcb4480da9bd8f149b1e273280f3aa482c Mon Sep 17 00:00:00 2001
+From 596f73349567ad3897ee7bf324df07b1c32a75ba Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:31:52 +0530
 Subject: [PATCH 27/50] bitproxy: call the app BitProxy everywhere; source
@@ -88,10 +88,10 @@ index 0000000..fe9aece
 +    const val SOURCE_URL = "https://github.com/ZonicExists/BitProxy"
 +}
 diff --git a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-index 85e98e4..7500ae7 100644
+index 3dcbda0..5559e02 100644
 --- a/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
 +++ b/app/src/main/java/io/nekohasekai/sfa/compose/screen/settings/SettingsScreen.kt
-@@ -330,42 +330,7 @@ fun SettingsScreen(navController: NavController) {
+@@ -331,42 +331,7 @@ fun SettingsScreen(navController: NavController) {
                          .clickable {
                              val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
                              intent.data =
