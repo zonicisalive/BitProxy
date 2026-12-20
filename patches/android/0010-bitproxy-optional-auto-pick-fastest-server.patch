@@ -1,7 +1,7 @@
 From 742b6b2b1f51ccfd5796efa924502ca47ec2f591 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 00:19:47 +0530
-Subject: [PATCH 10/49] bitproxy: optional auto-pick fastest server
+Subject: [PATCH 10/50] bitproxy: optional auto-pick fastest server
 
 'Auto-pick fastest server' turns the VPN group into a sing-box urltest
 group. It only contains servers sharing the selected server's tunnel

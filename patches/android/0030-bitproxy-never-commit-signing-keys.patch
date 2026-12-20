@@ -1,7 +1,7 @@
 From 4005cc4b4d8211a9d2178c30c58853dd99dc66ef Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:49:34 +0530
-Subject: [PATCH 30/49] bitproxy: never commit signing keys
+Subject: [PATCH 30/50] bitproxy: never commit signing keys
 
 ---
  .gitignore | 2 ++

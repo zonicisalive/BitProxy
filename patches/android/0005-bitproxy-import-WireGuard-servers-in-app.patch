@@ -1,7 +1,7 @@
 From 98dd48d198143aef9650c4382c599d51a4414466 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Thu, 24 Sep 2026 23:54:19 +0530
-Subject: [PATCH 05/49] bitproxy: import WireGuard servers in-app
+Subject: [PATCH 05/50] bitproxy: import WireGuard servers in-app
 
 New BitProxy screen (Settings > BitProxy) to import .conf files through
 the system file picker, select the active server and delete servers.

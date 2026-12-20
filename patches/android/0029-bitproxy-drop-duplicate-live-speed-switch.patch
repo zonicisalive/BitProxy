@@ -1,7 +1,7 @@
 From 94dcd3d5f56e5fb6bf678f412ed2cc6a49f54dd7 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:45:43 +0530
-Subject: [PATCH 29/49] bitproxy: drop duplicate live-speed switch
+Subject: [PATCH 29/50] bitproxy: drop duplicate live-speed switch
 
 Upstream's Settings > App > Notification already has 'Display realtime
 speed in notification'; the BitProxy notifications card now points

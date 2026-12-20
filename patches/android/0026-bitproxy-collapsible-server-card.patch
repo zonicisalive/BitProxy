@@ -1,7 +1,7 @@
 From da681fa3e0f618f0bf0cbe682e092981c4048e78 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:31:52 +0530
-Subject: [PATCH 26/49] bitproxy: collapsible server card
+Subject: [PATCH 26/50] bitproxy: collapsible server card
 
 Tapping the server card header folds it to one line with the active
 server (and its latency when tested); the state is remembered.

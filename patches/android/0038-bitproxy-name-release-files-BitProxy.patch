@@ -1,7 +1,7 @@
 From a5c6b81bd1b69bdfd89e9b2ea7dd1cb6d767427b Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 20:00:40 +0530
-Subject: [PATCH 38/49] bitproxy: name release files BitProxy-*
+Subject: [PATCH 38/50] bitproxy: name release files BitProxy-*
 
 APKs are BitProxy-<version>-<abi>.apk and the updater reads
 BitProxy-version-metadata.json.

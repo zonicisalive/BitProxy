@@ -1,0 +1,154 @@
+From fcbd924c3b94859d7696e1bec475d41eda289b21 Mon Sep 17 00:00:00 2001
+From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:13:13 +0530
+Subject: [PATCH 50/50] bitproxy: remove uninstalled apps from the app lists
+
+The dashboard kept showing apps that were uninstalled, and Manage hid them,
+so their saved choice could not be removed anywhere. Both now show them as
+not installed, with a Remove button. The choice is still kept until then, so
+a reinstalled app gets its mode back.
+---
+ .../nekohasekai/sfa/bitproxy/AppResolver.kt   |  7 +++++++
+ .../sfa/bitproxy/ui/AppPickerScreen.kt        | 11 +++++++++-
+ .../sfa/bitproxy/ui/DashboardAppsCard.kt      | 21 +++++++++++++++++--
+ .../nekohasekai/sfa/bitproxy/AppScanTest.kt   |  8 +++++++
+ 4 files changed, 44 insertions(+), 3 deletions(-)
+
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/AppResolver.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/AppResolver.kt
+index 72f1860..7a1cf9f 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/AppResolver.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/AppResolver.kt
+@@ -45,6 +45,13 @@ class AppScan(
+         apps[packageName]?.let { runCatching { it.loadLabel(Application.packageManager).toString() }.getOrNull() } ?: packageName
+     }
+ 
++    /** Saved choices whose app is gone (uninstalled). Empty when the app list could not be read. */
++    fun missing(chosen: Set<AppKey>): Set<AppKey> = if (uids.isEmpty()) {
++        emptySet()
++    } else {
++        chosen.filterTo(mutableSetOf()) { it !in uids && AppKey(it.packageName, currentUser) !in uids }
++    }
++
+     /**
+      * Resolves saved choices to routes. Keys of other users that `pm` can't see (manual clones)
+      * get their uid computed from the app id. Uninstalled apps are dropped here but their saved
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/AppPickerScreen.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/AppPickerScreen.kt
+index 95db8a8..011d47c 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/AppPickerScreen.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/AppPickerScreen.kt
+@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.material3.TopAppBar
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+@@ -63,6 +64,7 @@ private data class Row(
+     val userId: Int,
+     val isSystem: Boolean,
+     val manualClone: Boolean, // added by hand; uid computed, not detected
++    val missing: Boolean = false, // uninstalled, only the saved choice is left
+ )
+ 
+ @OptIn(ExperimentalMaterial3Api::class)
+@@ -149,7 +151,11 @@ fun AppPickerScreen(navController: NavController) {
+                     )
+                 },
+                 leadingContent = { AppIcon(row.keys.first().packageName) },
+-                trailingContent = {
++                trailingContent = trailing@{
++                    if (row.missing) {
++                        TextButton(onClick = { set(row.keys, null) }) { Text("Remove") }
++                        return@trailing
++                    }
+                     Row(verticalAlignment = Alignment.CenterVertically) {
+                         Switch(checked = vpn, onCheckedChange = { set(row.keys, if (it) Mode.VPN else Mode.DIRECT) })
+                         Box {
+@@ -202,6 +208,9 @@ private fun buildRows(scan: AppScan, chosen: Set<AppKey>): List<Row> {
+         if (!scan.apps.containsKey(key.packageName)) continue
+         rows += row(scan, listOf(key), key.userId, "added by hand", manual = true)
+     }
++    for (key in scan.missing(chosen)) {
++        rows += row(scan, listOf(key), key.userId, "not installed", manual = false).copy(missing = true)
++    }
+     return rows
+ }
+ 
+diff --git a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardAppsCard.kt b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardAppsCard.kt
+index 421226a..861eb85 100644
+--- a/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardAppsCard.kt
++++ b/app/src/main/java/io/nekohasekai/sfa/bitproxy/ui/DashboardAppsCard.kt
+@@ -58,7 +58,7 @@ fun LazyListScope.bitProxyDashboardItems(serviceStatus: Status) {
+     item { DashboardAppsCard(serviceStatus) }
+ }
+ 
+-private data class AppRow(val key: AppKey, val label: String, val uid: Int?)
++private data class AppRow(val key: AppKey, val label: String, val uid: Int?, val missing: Boolean)
+ 
+ private val Mode.label get() = when (this) {
+     Mode.VPN -> "VPN"
+@@ -105,9 +105,10 @@ private fun DashboardAppsCard(serviceStatus: Status) {
+     LaunchedEffect(Unit) {
+         rows = withContext(Dispatchers.IO) {
+             val scan = AppResolver.scan()
++            val missing = scan.missing(BitProxyPrefs.apps.keys)
+             BitProxyPrefs.apps.keys.map { key ->
+                 val uid = scan.uids[key] ?: scan.uids[AppKey(key.packageName, scan.currentUser)]?.let { Uid.of(key.userId, Uid.appId(it)) }
+-                AppRow(key, scan.label(key.packageName) + Uid.userLabel(key.userId), uid)
++                AppRow(key, scan.label(key.packageName) + Uid.userLabel(key.userId), uid, key in missing)
+             }
+                 .sortedWith(compareBy({ it.label.lowercase() }, { it.key.userId }))
+         }
+@@ -127,6 +128,13 @@ private fun DashboardAppsCard(serviceStatus: Status) {
+         }
+     }
+ 
++    /** Uninstalled app: it has no rule in the config any more, so nothing to re-apply. */
++    fun forget(key: AppKey) {
++        choices = choices - key
++        BitProxyPrefs.apps = choices
++        rows = rows?.filter { it.key != key }
++    }
++
+     Card(
+         modifier = Modifier.fillMaxWidth(),
+         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+@@ -170,6 +178,15 @@ private fun DashboardAppsCard(serviceStatus: Status) {
+                     modifier = Modifier.padding(16.dp),
+                 )
+                 else -> list.forEach { row ->
++                    if (row.missing) {
++                        ListItem(
++                            headlineContent = { Text(row.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
++                            supportingContent = { Text("Not installed. The choice is kept for a reinstall.") },
++                            trailingContent = { TextButton(onClick = { forget(row.key) }) { Text("Remove") } },
++                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
++                        )
++                        return@forEach
++                    }
+                     val mode = choices[row.key] ?: Mode.DIRECT
+                     ListItem(
+                         headlineContent = {
+diff --git a/app/src/test/java/io/nekohasekai/sfa/bitproxy/AppScanTest.kt b/app/src/test/java/io/nekohasekai/sfa/bitproxy/AppScanTest.kt
+index 9d61f14..c36928e 100644
+--- a/app/src/test/java/io/nekohasekai/sfa/bitproxy/AppScanTest.kt
++++ b/app/src/test/java/io/nekohasekai/sfa/bitproxy/AppScanTest.kt
+@@ -33,6 +33,14 @@ class AppScanTest {
+         assertEquals(2, choices.size) // routes() never edits the saved choices
+     }
+ 
++    @Test fun missingListsOnlyUninstalledApps() {
++        val chosen = setOf(AppKey("a.app", 0), AppKey("a.app", 999), AppKey("gone.app", 0), AppKey("gone.app", 999))
++        // a.app's clone may be one that pm can't see (added by hand), so it isn't missing.
++        assertEquals(setOf(AppKey("gone.app", 0), AppKey("gone.app", 999)), scan(AppKey("a.app", 0) to 10100).missing(chosen))
++        // App list unreadable: nothing may be called uninstalled.
++        assertTrue(scan().missing(chosen).isEmpty())
++    }
++
+     @Test fun detectedCloneAndManualClone() {
+         val choices = mapOf(
+             AppKey("wa.b", 0) to Mode.VPN,
+-- 
+2.56.0
+

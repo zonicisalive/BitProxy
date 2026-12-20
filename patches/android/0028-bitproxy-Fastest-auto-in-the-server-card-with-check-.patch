@@ -1,7 +1,7 @@
 From bf2bacf4c1b954f7be31d2a7f95f8aafe3ce427b Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Fri, 25 Sep 2026 01:36:12 +0530
-Subject: [PATCH 28/49] bitproxy: 'Fastest (auto)' in the server card with
+Subject: [PATCH 28/50] bitproxy: 'Fastest (auto)' in the server card with
  check interval
 
 The dashboard server card gets a 'Fastest (auto)' option (sing-box

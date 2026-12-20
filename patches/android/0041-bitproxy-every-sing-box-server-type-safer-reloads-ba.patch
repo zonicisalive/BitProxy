@@ -1,7 +1,7 @@
 From 69dc2bf9662577620a9415a18520faee43b9f297 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Sat, 26 Sep 2026 17:46:46 +0530
-Subject: [PATCH 41/49] bitproxy: every sing-box server type, safer reloads,
+Subject: [PATCH 41/50] bitproxy: every sing-box server type, safer reloads,
  battery-friendly checks
 
 Servers:
