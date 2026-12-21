@@ -1,7 +1,7 @@
 From 2be45fce2c8e8a477f93f4c77ca01bf169c6a9fb Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 20:35:51 +0530
-Subject: [PATCH 51/53] bitproxy: Proton VPN login
+Subject: [PATCH 51/54] bitproxy: Proton VPN login
 
 ---
  app/build.gradle.kts                          |   1 +

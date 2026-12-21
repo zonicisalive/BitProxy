@@ -1,7 +1,7 @@
 From fc5bad1c1d6d9c6b13d7accea0da382b256b74fe Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Thu, 24 Sep 2026 23:37:14 +0530
-Subject: [PATCH 01/53] bitproxy: ignore WireGuard configs and personal
+Subject: [PATCH 01/54] bitproxy: ignore WireGuard configs and personal
  profiles
 
 ---

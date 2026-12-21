@@ -1,7 +1,7 @@
 From 9ffbbfab88f5e4fcdd931aed8664a6e04af13a67 Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 00:21:33 +0530
-Subject: [PATCH 53/53] bitproxy: NetShield, server names, session notice; keep
+Subject: [PATCH 53/54] bitproxy: NetShield, server names, session notice; keep
  the selected server after Save
 
 ---

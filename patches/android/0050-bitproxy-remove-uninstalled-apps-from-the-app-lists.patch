@@ -1,7 +1,7 @@
 From 38e89a1f81daca98d37d556a14c00d79e90768f1 Mon Sep 17 00:00:00 2001
 From: zonicisalive <71136987+zonicisalive@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 20:13:13 +0530
-Subject: [PATCH 50/53] bitproxy: remove uninstalled apps from the app lists
+Subject: [PATCH 50/54] bitproxy: remove uninstalled apps from the app lists
 
 The dashboard kept showing apps that were uninstalled, and Manage hid them,
 so their saved choice could not be removed anywhere. Both now show them as

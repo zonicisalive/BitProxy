@@ -1,7 +1,7 @@
 From 4e7d5506d2ddae56bd66af29d2177148fc37f882 Mon Sep 17 00:00:00 2001
 From: ZonicExists <71136987+zonicisalive@users.noreply.github.com>
 Date: Thu, 24 Sep 2026 23:37:14 +0530
-Subject: [PATCH 02/53] bitproxy: rename app to BitProxy
+Subject: [PATCH 02/54] bitproxy: rename app to BitProxy
  (com.zonicisalive.bitproxy)
 
 Only applicationId and the display name change; the Kotlin namespace
